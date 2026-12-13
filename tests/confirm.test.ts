@@ -19,6 +19,7 @@ const target = (res: Response) => {
 
 describe("auth/confirm", () => {
   beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     auth.exchangeCodeForSession.mockReset();
     auth.verifyOtp.mockReset();
   });
@@ -34,6 +35,16 @@ describe("auth/confirm", () => {
   it("code 교환에 실패하면 /login?error=1로 보낸다", async () => {
     auth.exchangeCodeForSession.mockResolvedValue({ error: { message: "bad" } });
     expect(target(await call("?code=abc"))).toBe("http://localhost:3000/login?error=1");
+  });
+
+  it("code 교환 실패를 비밀값 없이 기록한다", async () => {
+    const spy = vi.mocked(console.error);
+    spy.mockClear();
+    auth.exchangeCodeForSession.mockResolvedValue({ error: { message: "bad", code: "x", status: 400 } });
+    await call("?code=SECRETCODE");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(spy.mock.calls[0])).not.toContain("SECRETCODE");
+    expect(spy.mock.calls[0][1]).toMatchObject({ path: "code", hasVerifierCookie: false, error: "bad" });
   });
 
   it("token_hash 검증에 성공하면 /로 보낸다", async () => {
