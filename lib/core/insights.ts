@@ -113,3 +113,8 @@ export function periodOptions(sensors: Sensor[], rows: Flagged[]): PeriodOption[
   }
   return out;
 }
+
+/** 양수만 "+"를 붙인다: 12 -> "+12", 0 -> "0", -5 -> "-5" */
+export function formatRise(n: number): string {
+  return n > 0 ? `+${n}` : String(n);
+}

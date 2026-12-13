@@ -116,4 +116,4 @@ footer{margin-top:40px;color:var(--ink2);font-size:12px}
 .rank .rbar i{display:block;height:100%}
 .rank .rval{text-align:right;font-weight:600}
 .rank .rcnt{text-align:right;color:var(--ink2);font-size:12px}
-.card h2{margin:0 0 4px;font-size:16px}
+.rankcard h2{margin:0 0 4px;font-size:16px}

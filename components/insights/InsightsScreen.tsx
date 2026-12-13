@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { mealRises, periodOptions, rankFoods, type ExcludeReason, type FoodRank } from "../../lib/core/insights";
+import { formatRise, mealRises, periodOptions, rankFoods, type ExcludeReason, type FoodRank } from "../../lib/core/insights";
 import { splitSensors } from "../../lib/core/process";
 import { loadWindow, type Loaded } from "../../lib/data/load";
 import { KST_MS } from "../../lib/db/convert";
@@ -22,7 +22,7 @@ function RankList({ foods }: { foods: FoodRank[] }) {
         <li key={f.name} style={f.count === 1 ? { opacity: 0.45 } : undefined}>
           <span className="rname" title={f.name}>{f.name}</span>
           <span className="rbar"><i style={{ width: `${Math.max(0, (f.avgRise / max) * 100)}%`, background: barColor(f.avgRise) }} /></span>
-          <span className="rval">+{f.avgRise}</span>
+          <span className="rval">{formatRise(f.avgRise)}</span>
           <span className="rcnt">{f.count}회</span>
         </li>
       ))}
@@ -73,11 +73,11 @@ export default function InsightsScreen() {
         <div className="card"><div className="sub">아직 계산할 수 있는 식사가 없습니다.</div></div>
       ) : (
         <>
-          <div className="card">
+          <div className="card rankcard">
             <h2>혈당을 많이 올린 음식</h2>
             {rank.high.length ? <RankList foods={rank.high} /> : <div className="sub">없음</div>}
           </div>
-          <div className="card">
+          <div className="card rankcard">
             <h2>혈당을 거의 올리지 않은 음식</h2>
             {rank.low.length ? <RankList foods={rank.low} /> : <div className="sub">없음</div>}
           </div>
