@@ -21,9 +21,15 @@ const shift = (date: string, days: number) => kstDate(Date.parse(`${date}T00:00:
 export default function LogScreen() {
   const sb = useMemo(() => createBrowserSupabase(), []);
   const [date, setDate] = useState(() => kstDate(Date.now() + KST_MS));
+  // 날짜를 오늘로 둔 채 자정이 지나면, 탭이 다시 보일 때 새 오늘로 옮긴다.
+  const onToday = useRef(true);
+  const today = () => kstDate(Date.now() + KST_MS);
+  const lastToday = useRef(today());
   const [tab, setTab] = useState<Tab>("meal");
   const [entries, setEntries] = useState<DayEntry[]>([]);
-  const [history, setHistory] = useState<{ names: string[]; frequent: { name: string; amount: string | null }[] }>({ names: [], frequent: [] });
+  const [history, setHistory] = useState<{ names: string[]; frequent: Record<"meal" | "supplement", { name: string; amount: string | null }[]> }>({
+    names: [], frequent: { meal: [], supplement: [] },
+  });
   const [editing, setEditing] = useState<DayEntry | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -35,6 +41,18 @@ export default function LogScreen() {
     msgTimer.current = setTimeout(() => setMsg(null), 4000);
   }, []);
   useEffect(() => () => clearTimeout(msgTimer.current), []);
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState === "hidden") return;
+      const now = today();
+      if (now === lastToday.current) return;
+      lastToday.current = now;
+      if (onToday.current) { setEditing(null); setDate(now); }
+    };
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    return () => { document.removeEventListener("visibilitychange", check); window.removeEventListener("focus", check); };
+  }, []);
 
   const dayReq = useRef(0);
   const loadDay = useCallback(async () => {
@@ -51,7 +69,13 @@ export default function LogScreen() {
     try {
       const now = Date.now() + KST_MS;
       const h = await loadItemHistory(sb, now);
-      setHistory({ names: h.names, frequent: frequentItems(h.recent, now) });
+      setHistory({
+        names: h.names,
+        frequent: {
+          meal: frequentItems(h.recent.filter((r) => r.kind === "meal"), now),
+          supplement: frequentItems(h.recent.filter((r) => r.kind === "supplement"), now),
+        },
+      });
     } catch (e) {
       setLoadError(errText(e));
     }
@@ -67,7 +91,7 @@ export default function LogScreen() {
 
   const pick = (e: DayEntry) => { setEditing(e); setTab(e.type); };
   const changeTab = (t: Tab) => { setEditing(null); setTab(t); };
-  const changeDate = (d: string) => { setEditing(null); setDate(d); };
+  const changeDate = (d: string) => { setEditing(null); onToday.current = d === today(); setDate(d); };
 
   const edit = editing && editing.type === tab ? editing : null;
 
@@ -94,7 +118,7 @@ export default function LogScreen() {
           onSaved={done} onDelete={async (id) => { await deleteWeight(sb, id); removed(); }} />
       ) : (
         <MealForm key={`${tab}-${edit?.id ?? `new-${date}`}`} kind={tab} save={saveM} day={date}
-          names={history.names} frequent={history.frequent}
+          names={history.names} frequent={history.frequent[tab]}
           initial={edit?.meal ? { id: edit.id, draft: edit.meal } : undefined}
           onSaved={done} onDelete={async (id) => { await deleteMeal(sb, id); removed(); }} />
       )}

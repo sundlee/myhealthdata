@@ -64,3 +64,18 @@ test("uploads 범위 값", async () => {
   expect(hu.range_from).toBe(`${dates[0]}T00:00:00+09:00`);
   expect(hu.range_to).toBe(`${dates[dates.length - 1]}T00:00:00+09:00`);
 });
+
+test("같은 t가 겹치면 마지막 값만 남기고 개수도 그에 맞춘다", async () => {
+  const base = parseClarity(csv).slice(0, 3);
+  const dup = [...base, { ...base[1], g: 999 }];
+  const res = await uploadClarity(fake, dup);
+  const rows = calls.find(c => c.table === "cgm_readings")!.rows;
+  expect(rows.length).toBe(3);
+  expect(rows.filter(r => r.g === 999).length).toBe(1);
+  expect(res.rows).toBe(3);
+  expect(calls.find(c => c.table === "uploads")!.rows[0].rows).toBe(3);
+});
+test("건강 데이터가 비어 있으면 DB 호출 없이 오류", async () => {
+  await expect(uploadHealth(fake, { series: {}, exportDay: null })).rejects.toThrow("저장할 건강 데이터가 없습니다.");
+  expect(calls).toEqual([]);
+});

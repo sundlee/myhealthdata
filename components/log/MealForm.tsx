@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { KST_MS } from "../../lib/db/convert";
 import { suggestNames, type MealDraft } from "../../lib/data/log";
 
@@ -27,6 +27,15 @@ export function defaultTime(day?: string): string {
 
 export default function MealForm({ kind, save, names, frequent, day, initial, onSaved, onDelete }: MealFormProps) {
   const [time, setTime] = useState(() => (initial ? toInput(initial.draft.eatenAt) : defaultTime(day)));
+  // 사용자가 시각을 직접 고치기 전까지는 탭이 다시 보이거나 포커스를 받을 때 기본 시각을 현재로 갱신한다.
+  const touched = useRef(false);
+  useEffect(() => {
+    if (initial) return;
+    const refresh = () => { if (!touched.current && document.visibilityState !== "hidden") setTime(defaultTime(day)); };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => { document.removeEventListener("visibilitychange", refresh); window.removeEventListener("focus", refresh); };
+  }, [initial, day]);
   const [items, setItems] = useState<Item[]>(() => initial?.draft.items.map((i) => ({ ...i })) ?? []);
   const [note, setNote] = useState(initial?.draft.note ?? "");
   const [name, setName] = useState("");
@@ -50,8 +59,13 @@ export default function MealForm({ kind, save, names, frequent, day, initial, on
   const submit = async () => {
     setBusy(true); setError(null);
     try {
-      await save({ eatenAt: Date.parse(time + ":00Z"), kind, note: note.trim() || null, items }, initial?.id);
+      const at = !initial && !touched.current ? defaultTime(day) : time;
+      await save({
+        eatenAt: Date.parse(at + ":00Z"), kind, note: note.trim() || null, items,
+        ...(initial ? { prevEatenAt: initial.draft.eatenAt } : {}),
+      }, initial?.id);
       if (!initial) {
+        touched.current = false;
         setItems([]); setNote(""); setName(""); setAmount(""); setTime(defaultTime(day));
       }
       onSaved?.();
@@ -82,7 +96,7 @@ export default function MealForm({ kind, save, names, frequent, day, initial, on
     <div className="card logform">
       <label className="lf">
         <span>먹은 시각</span>
-        <input type="datetime-local" step={60} value={time} onChange={(e) => setTime(e.target.value)} />
+        <input type="datetime-local" step={60} value={time} onChange={(e) => { touched.current = true; setTime(e.target.value); }} />
       </label>
 
       <ul className="lf-items" aria-label={`${label} 항목`}>

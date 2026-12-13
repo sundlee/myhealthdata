@@ -11,6 +11,8 @@ export interface MealDraft {
   kind: "meal" | "supplement";
   note: string | null;
   items: { name: string; amount: string | null }[];
+  /** 수정할 때 원래 저장돼 있던 시각. 시각을 바꿨을 때만 time_precise를 true로 한다. */
+  prevEatenAt?: number;
 }
 
 export interface DayEntry {
@@ -41,8 +43,11 @@ export async function saveMeal(sb: SupabaseClient, d: MealDraft, id?: string): P
   if (id) {
     // 새 항목을 넣은 뒤에만 옛 항목을 지운다. 중간에 실패해도 식사가 항목 없이 남지 않는다.
     const old = (check(await sb.from("meal_items").select("id").eq("meal_id", id)) ?? []) as { id: string }[];
+    // 항목이 있어야 저장되므로 unknown은 항상 해제한다. 시각을 직접 고쳤을 때만 정확한 시각으로 본다.
+    const timeChanged = d.prevEatenAt !== undefined && d.prevEatenAt !== d.eatenAt;
     check(await sb.from("meals").update({
-      eaten_at: toTimestamptz(d.eatenAt), kind: d.kind, note: d.note, updated_at: new Date().toISOString(),
+      eaten_at: toTimestamptz(d.eatenAt), kind: d.kind, note: d.note, unknown: false,
+      ...(timeChanged ? { time_precise: true } : {}), updated_at: new Date().toISOString(),
     }).eq("id", id));
     check(await sb.from("meal_items").insert(newItems(id)));
     if (old.length > 0) check(await sb.from("meal_items").delete().in("id", old.map((o) => o.id)));
@@ -153,15 +158,15 @@ async function paged<T>(page: (from: number, to: number) => PromiseLike<{ data: 
 
 export async function loadItemHistory(sb: SupabaseClient, nowNaive: number): Promise<{
   names: string[];
-  recent: { name: string; amount: string | null; eatenAt: number }[];
+  recent: { name: string; amount: string | null; eatenAt: number; kind: "meal" | "supplement" }[];
 }> {
   const nameRows = await paged<{ name: string }>((a, b) => sb.from("meal_items").select("name").order("id").range(a, b));
   const names = [...new Set(nameRows.map((r) => r.name))].sort(byKo);
 
   const since = toTimestamptz(nowNaive - 30 * DAY);
-  const mealRows = await paged<{ eaten_at: string; meal_items: { name: string; amount: string | null }[] | null }>(
-    (a, b) => sb.from("meals").select("id, eaten_at, meal_items(name, amount)").gte("eaten_at", since).order("eaten_at").order("id").range(a, b));
+  const mealRows = await paged<{ eaten_at: string; kind: "meal" | "supplement"; meal_items: { name: string; amount: string | null }[] | null }>(
+    (a, b) => sb.from("meals").select("id, eaten_at, kind, meal_items(name, amount)").gte("eaten_at", since).order("eaten_at").order("id").range(a, b));
   const recent = mealRows.flatMap((m) =>
-    (m.meal_items ?? []).map((it) => ({ name: it.name, amount: it.amount, eatenAt: fromTimestamptz(m.eaten_at) })));
+    (m.meal_items ?? []).map((it) => ({ name: it.name, amount: it.amount, eatenAt: fromTimestamptz(m.eaten_at), kind: m.kind })));
   return { names, recent };
 }

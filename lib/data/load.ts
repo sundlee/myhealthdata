@@ -55,12 +55,11 @@ export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<
     sb.from("weights").select("measured_on, measured_time, kg").gte("measured_on", startDay)
       .order("measured_on").then(rows<Pick<WeightRow, "measured_on" | "measured_time" | "kg">>),
     sb.from("day_notes").select("date, note").gte("date", startDay).then(rows<DayNoteRow>),
-    sb.from("uploads").select("export_day").eq("kind", "health")
-      .order("uploaded_at", { ascending: false }).limit(1).then(rows<{ export_day: string | null }>),
+    sb.from("uploads").select("export_day").eq("kind", "health").then(rows<{ export_day: string | null }>),
   ]);
 
   const health = healthRows.length
-    ? rowsToHealth(healthRows.map(r => ({ ...r, value: Number(r.value) })), uploadRows[0]?.export_day ?? null)
+    ? rowsToHealth(healthRows.map(r => ({ ...r, value: Number(r.value) })), uploadRows.reduce<string | null>((m, u) => (u.export_day && (!m || u.export_day > m) ? u.export_day : m), null))
     : null;
   const meals: MealIn[] = mealRows.map(m => ({
     id: m.id,

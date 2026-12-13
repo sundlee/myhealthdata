@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { KST_MS } from "../../lib/db/convert";
 import type { WeightIn } from "../../lib/core/types";
 
@@ -17,6 +17,19 @@ export default function WeightForm({ save, day, initial, onSaved, onDelete }: We
   const nowIso = () => new Date(Date.now() + KST_MS).toISOString();
   const [date, setDate] = useState(initial?.weight.date ?? day ?? nowIso().slice(0, 10));
   const [time, setTime] = useState(initial ? (initial.weight.time ?? "") : nowIso().slice(11, 16));
+  // 날짜·시각은 직접 고치기 전까지 탭이 다시 보이거나 포커스를 받을 때 현재로 갱신한다.
+  const touched = useRef(false);
+  useEffect(() => {
+    if (initial) return;
+    const refresh = () => {
+      if (touched.current || document.visibilityState === "hidden") return;
+      setTime(nowIso().slice(11, 16));
+      if (!day) setDate(nowIso().slice(0, 10));
+    };
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => { document.removeEventListener("visibilitychange", refresh); window.removeEventListener("focus", refresh); };
+  }, [initial, day]);
   const [kg, setKg] = useState(initial ? String(initial.weight.kg) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,8 +42,12 @@ export default function WeightForm({ save, day, initial, onSaved, onDelete }: We
   const submit = async () => {
     setBusy(true); setError(null);
     try {
-      await save({ date, time: time || null, kg: value }, initial?.id);
-      if (!initial) { setKg(""); setTime(nowIso().slice(11, 16)); }
+      const fresh = !initial && !touched.current;
+      await save({
+        date: fresh && !day ? nowIso().slice(0, 10) : date,
+        time: (fresh ? nowIso().slice(11, 16) : time) || null, kg: value,
+      }, initial?.id);
+      if (!initial) { touched.current = false; setKg(""); setTime(nowIso().slice(11, 16)); }
       onSaved?.();
     } catch (e) {
       console.error(e);
@@ -58,9 +75,9 @@ export default function WeightForm({ save, day, initial, onSaved, onDelete }: We
   return (
     <div className="card logform">
       <label className="lf"><span>날짜</span>
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+        <input type="date" value={date} onChange={(e) => { touched.current = true; setDate(e.target.value); }} /></label>
       <label className="lf"><span>시각</span>
-        <input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
+        <input type="time" value={time} onChange={(e) => { touched.current = true; setTime(e.target.value); }} /></label>
       <label className="lf"><span>체중 (kg)</span>
         <input inputMode="decimal" value={kg} onChange={(e) => setKg(e.target.value)} placeholder="20~300" /></label>
       {error && <div role="alert" className="lf-err">{error}</div>}

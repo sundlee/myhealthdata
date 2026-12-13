@@ -1,12 +1,14 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { supabaseEnv } from "./env";
 
 /** 세션 쿠키를 갱신한다. 로그인하지 않았고 공개 경로가 아니면 /login으로 보낸다. */
 export async function updateSession(req: NextRequest): Promise<NextResponse> {
   let res = NextResponse.next({ request: req });
+  const env = supabaseEnv();
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    env.url,
+    env.key,
     {
       cookies: {
         getAll: () => req.cookies.getAll(),

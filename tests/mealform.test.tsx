@@ -77,3 +77,52 @@ test("시각이 비어 있으면 저장 버튼이 비활성", async () => {
   fireEvent.change(screen.getByLabelText("먹은 시각"), { target: { value: "" } });
   expect(screen.getByRole("button", { name: "저장" })).toBeDisabled();
 });
+
+async function addItem(name: string) {
+  fireEvent.change(screen.getByLabelText("이름"), { target: { value: name } });
+  fireEvent.click(screen.getByRole("button", { name: "추가" }));
+}
+
+test("시각을 건드리지 않았으면 탭이 다시 보일 때와 저장 직전에 현재 시각을 쓴다", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-12-13T08:00:00+09:00"));
+    const save = vi.fn().mockResolvedValue("x");
+    render(<MealForm kind="meal" save={save} names={[]} frequent={[]} />);
+    expect(screen.getByLabelText("먹은 시각")).toHaveValue("2026-12-13T08:00");
+    vi.setSystemTime(new Date("2026-12-13T12:00:00+09:00"));
+    fireEvent(document, new Event("visibilitychange"));
+    expect(screen.getByLabelText("먹은 시각")).toHaveValue("2026-12-13T12:00");
+    await addItem("두유");
+    vi.setSystemTime(new Date("2026-12-13T12:30:00+09:00"));
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    await vi.waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][0].eatenAt).toBe(Date.parse("2026-12-13T12:30:00Z"));
+  } finally { vi.useRealTimers(); }
+});
+
+test("직접 고친 시각은 덮어쓰지 않는다", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-12-13T08:00:00+09:00"));
+    const save = vi.fn().mockResolvedValue("x");
+    render(<MealForm kind="meal" save={save} names={[]} frequent={[]} />);
+    fireEvent.change(screen.getByLabelText("먹은 시각"), { target: { value: "2026-12-13T07:15" } });
+    vi.setSystemTime(new Date("2026-12-13T12:00:00+09:00"));
+    fireEvent(document, new Event("visibilitychange"));
+    fireEvent.focus(window);
+    expect(screen.getByLabelText("먹은 시각")).toHaveValue("2026-12-13T07:15");
+    await addItem("두유");
+    fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    await vi.waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][0].eatenAt).toBe(Date.parse("2026-12-13T07:15:00Z"));
+  } finally { vi.useRealTimers(); }
+});
+
+test("수정할 때 원래 시각을 prevEatenAt으로 넘긴다", async () => {
+  const save = vi.fn().mockResolvedValue("m1");
+  render(<MealForm kind="meal" save={save} names={[]} frequent={[]} initial={draftOf()} />);
+  fireEvent.click(screen.getByRole("button", { name: "수정 저장" }));
+  await vi.waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls[0][0].prevEatenAt).toBe(Date.parse("2026-12-13T11:42:00Z"));
+});

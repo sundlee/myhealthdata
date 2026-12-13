@@ -26,6 +26,25 @@ Next.js(App Router, TypeScript)와 Supabase로 만든다.
 - 모든 테이블에 행 수준 보안(RLS)이 켜져 있다. 로그인한 본인의 행만 읽고 쓴다.
 - `data/`와 `.env*` 파일은 업로드하지 않는다. 이 설정은 `.vercelignore`에 있다.
 
+## Supabase 설정
+
+1. 데이터베이스를 만든다.
+   1. `npx supabase login`
+   2. `npx supabase link --project-ref <프로젝트 id>`
+   3. `npx supabase db push`
+2. Authentication → URL Configuration을 설정한다.
+   - Site URL: 배포 주소(production URL)
+   - Redirect URLs: `https://myhealthdata-beta.vercel.app/auth/confirm`, `http://localhost:3000/auth/confirm`
+3. Authentication → Email Templates → "Magic Link"의 링크를 다음으로 바꾼다.
+   `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email`
+4. Authentication → Users → Add user로 사용자 한 명을 만든다. 이메일은 `<내 이메일>`로 넣는다.
+5. 사용자를 만든 뒤 "Allow new users to sign up"을 끈다.
+6. `.env.local`에 `NEXT_PUBLIC_SUPABASE_URL`과 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`를 넣는다.
+
+지난 기록 가져오기는 `data/legacy/meals.csv`와 `data/legacy/days.csv`를 읽는다.
+이 작업에는 `.env.local`에 `SUPABASE_SERVICE_ROLE_KEY=<서비스 롤 키>`가 필요하다.
+이 키는 서버 전용이다. 저장소에 올리지 않는다.
+
 ## Supabase에 저장하는 것
 
 파일은 브라우저에서 읽는다.

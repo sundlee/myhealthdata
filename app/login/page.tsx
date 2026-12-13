@@ -13,7 +13,9 @@ export default function LoginPage() {
     e.preventDefault();
     const supabase = createBrowserSupabase();
     const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
-    setStatus(error ? "error" : "sent");
+    // 없는 이메일도 같은 안내를 보여 계정 존재 여부를 드러내지 않는다. 요청 제한만 따로 알린다.
+    const limited = !!error && (error.status === 429 || /rate/i.test(error.message));
+    setStatus(limited ? "error" : "sent");
   }
 
   return (
@@ -26,7 +28,7 @@ export default function LoginPage() {
         <button type="submit" style={{ width: "100%", height: 44 }}>로그인 링크 받기</button>
       </form>
       {status === "sent" && <p>메일로 로그인 링크를 보냈습니다.</p>}
-      {status === "error" && <p>링크를 보내지 못했습니다.</p>}
+      {status === "error" && <p>잠시 후 다시 시도하세요.</p>}
       {failed && status === "idle" && <p>로그인에 실패했습니다. 다시 시도해 주세요.</p>}
     </main>
   );

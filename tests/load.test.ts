@@ -106,3 +106,13 @@ test("식사, 체중, 메모를 시작 날짜 이후만 앱 형식으로 읽는�
   expect(res.weights).toEqual([{ date: "2026-12-03", time: null, kg: 89.4 }, { date: "2026-12-09", time: "07:10", kg: 88.0 }]);
   expect(res.notes).toEqual({ "2026-12-05": "CGM 센서 교체" });
 });
+
+test("health exportDay는 모든 health 업로드 중 가장 늦은 export_day", async () => {
+  db.health_daily.push({ date: "2026-12-01", metric: "steps", value: 5000 });
+  db.uploads.push(
+    { kind: "health", uploaded_at: "2026-12-12T01:00:00.000Z", export_day: "2026-12-13" },
+    { kind: "health", uploaded_at: "2026-12-13T01:00:00.000Z", export_day: "2026-12-10" },
+  );
+  const res = await loadWindow(fakeSb(), NOW);
+  expect(res.health?.exportDay).toBe("2026-12-13");
+});

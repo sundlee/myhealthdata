@@ -19,6 +19,10 @@ export async function uploadClarity(
   sb: SupabaseClient, readings: Reading[],
 ): Promise<{ rows: number; from: string; to: string }> {
   if (!readings.length) throw new Error("저장할 혈당 측정값이 없습니다.");
+  // 같은 t가 한 묶음에 두 번 있으면 upsert가 실패한다. t마다 마지막 값만 남긴다.
+  const byT = new Map<number, Reading>();
+  for (const r of readings) byT.set(r.t, r);
+  readings = [...byT.values()];
   await upsertChunks(sb, "cgm_readings", readings.map(readingToRow), "user_id,t");
   let min = Infinity, max = -Infinity;
   for (const r of readings) { if (r.t < min) min = r.t; if (r.t > max) max = r.t; }
@@ -34,6 +38,7 @@ export async function uploadHealth(
   sb: SupabaseClient, h: HealthData,
 ): Promise<{ rows: number; exportDay: string | null }> {
   const rows = healthToRows(h);
+  if (!rows.length) throw new Error("저장할 건강 데이터가 없습니다.");
   await upsertChunks(sb, "health_daily", rows, "user_id,date,metric");
   let min: string | null = null, max: string | null = null;
   for (const r of rows) {

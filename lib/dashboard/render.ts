@@ -1,5 +1,5 @@
 /**
- * 대시보드 그리기. template.html의 스크립트를 옮겼다. 문구와 계산은 바꾸지 않았다.
+ * 대시보드 그리기. 예전 단일 페이지(template.html)의 스크립트를 옮겼다. 문구와 계산은 바꾸지 않았다.
  * 전역 D, V 대신 renderDashboard의 인자와 이 모듈 안의 상태를 쓴다.
  */
 import type { Payload } from "../core/process";

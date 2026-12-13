@@ -200,3 +200,25 @@ test("항목 이력: 이름 2500행을 1000행씩 나눠 읽고, 최근 30일만
     { name: "오이", amount: null, eatenAt: now - 1 * DAY },
   ]);
 });
+
+test("수정: 항목을 저장하므로 unknown을 해제하고, 시각이 바뀌었을 때만 time_precise를 true로", async () => {
+  db.meals.push({ id: "m1" });
+  const at = Date.parse("2026-12-13T11:00:00Z");
+  await saveMeal(fakeSb(), { eatenAt: at, prevEatenAt: at + 600000, kind: "meal", note: null, items: [{ name: "두유", amount: null }] }, "m1");
+  expect(ups[0].row).toMatchObject({ unknown: false, time_precise: true });
+});
+
+test("수정: 시각이 그대로면 time_precise를 보내지 않는다", async () => {
+  db.meals.push({ id: "m1" });
+  const at = Date.parse("2026-12-13T11:00:00Z");
+  await saveMeal(fakeSb(), { eatenAt: at, prevEatenAt: at, kind: "meal", note: null, items: [{ name: "두유", amount: null }] }, "m1");
+  expect(ups[0].row.unknown).toBe(false);
+  expect(ups[0].row).not.toHaveProperty("time_precise");
+});
+
+test("항목 이력의 recent에 종류가 들어 있다", async () => {
+  const now = Date.parse("2026-12-13T12:00:00Z");
+  db.meals.push({ id: "s", eaten_at: toTimestamptz(now - DAY), kind: "supplement", meal_items: [{ name: "고지혈증약", amount: null }] });
+  const res = await loadItemHistory(fakeSb(), now);
+  expect(res.recent).toEqual([{ name: "고지혈증약", amount: null, eatenAt: now - DAY, kind: "supplement" }]);
+});
