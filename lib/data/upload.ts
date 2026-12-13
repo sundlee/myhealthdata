@@ -1,0 +1,48 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { HealthData, Reading } from "../core/process";
+import { healthToRows, readingToRow, toTimestamptz } from "../db/convert";
+
+export const CHUNK = 1000;
+
+function check(error: { message: string } | null) {
+  if (error) throw new Error(error.message);
+}
+
+async function upsertChunks(sb: SupabaseClient, table: string, rows: object[], onConflict: string) {
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    const { error } = await sb.from(table).upsert(rows.slice(i, i + CHUNK), { onConflict });
+    check(error);
+  }
+}
+
+export async function uploadClarity(
+  sb: SupabaseClient, readings: Reading[],
+): Promise<{ rows: number; from: string; to: string }> {
+  await upsertChunks(sb, "cgm_readings", readings.map(readingToRow), "user_id,t");
+  let min = Infinity, max = -Infinity;
+  for (const r of readings) { if (r.t < min) min = r.t; if (r.t > max) max = r.t; }
+  const from = toTimestamptz(min), to = toTimestamptz(max);
+  const { error } = await sb.from("uploads").insert([
+    { kind: "clarity", rows: readings.length, range_from: from, range_to: to, export_day: null },
+  ]);
+  check(error);
+  return { rows: readings.length, from, to };
+}
+
+export async function uploadHealth(
+  sb: SupabaseClient, h: HealthData,
+): Promise<{ rows: number; exportDay: string | null }> {
+  const rows = healthToRows(h);
+  await upsertChunks(sb, "health_daily", rows, "user_id,date,metric");
+  let min: string | null = null, max: string | null = null;
+  for (const r of rows) {
+    if (min === null || r.date < min) min = r.date;
+    if (max === null || r.date > max) max = r.date;
+  }
+  const at = (d: string | null) => (d ? `${d}T00:00:00+09:00` : null);
+  const { error } = await sb.from("uploads").insert([
+    { kind: "health", rows: rows.length, range_from: at(min), range_to: at(max), export_day: h.exportDay },
+  ]);
+  check(error);
+  return { rows: rows.length, exportDay: h.exportDay };
+}

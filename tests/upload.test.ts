@@ -1,0 +1,47 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, expect, test } from "vitest";
+import { parseClarity, parseHealth } from "../lib/core/process";
+import { uploadClarity, uploadHealth } from "../lib/data/upload";
+
+const dir = join(__dirname, "fixtures");
+const csv = readFileSync(join(dir, "clarity-sample.csv"), "utf8");
+const json = readFileSync(join(dir, "health-sample.json"), "utf8");
+
+type Call = { table: string; rows: any[]; opts?: any };
+let calls: Call[];
+let failTable: string | null;
+const fake: any = {
+  from(table: string) {
+    const run = async (rows: any[], opts?: any) => {
+      calls.push({ table, rows, opts });
+      return { error: table === failTable ? { message: "boom" } : null };
+    };
+    return { upsert: run, insert: (rows: any[]) => run(rows) };
+  },
+};
+beforeEach(() => { calls = []; failTable = null; });
+
+test("CGM은 1000행씩 나눠 user_id,t 기준 upsert", async () => {
+  const readings = parseClarity(csv);
+  const res = await uploadClarity(fake, readings);
+  expect(calls.filter(c => c.table === "cgm_readings").map(c => c.rows.length)).toEqual([1000, 152]);
+  expect(calls[0].opts).toEqual({ onConflict: "user_id,t" });
+  expect(res.rows).toBe(1152);
+});
+test("업로드 기록을 uploads에 남기고 파일 이름은 넣지 않는다", async () => {
+  await uploadClarity(fake, parseClarity(csv));
+  const u = calls.find(c => c.table === "uploads")!.rows[0];
+  expect(u.kind).toBe("clarity");
+  expect(u.export_day).toBeNull();
+  expect(Object.keys(u)).not.toContain("file_name");
+});
+test("Health는 user_id,date,metric 기준 upsert", async () => {
+  await uploadHealth(fake, parseHealth(json));
+  expect(calls[0]).toMatchObject({ table: "health_daily", opts: { onConflict: "user_id,date,metric" } });
+  expect(calls.find(c => c.table === "uploads")!.rows[0].kind).toBe("health");
+});
+test("오류는 그대로 던진다", async () => {
+  failTable = "cgm_readings";
+  await expect(uploadClarity(fake, parseClarity(csv))).rejects.toThrow("boom");
+});
