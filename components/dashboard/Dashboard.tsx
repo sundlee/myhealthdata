@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildPayload, parseClarity, parseHealth, type Payload } from "../../lib/core/process";
+import { weightByDate } from "../../lib/core/overlay";
 import { labelWindow } from "../../lib/core/window";
 import { periodText, redrawCharts, renderDashboard, sourceText } from "../../lib/dashboard/render";
 import { loadWindow, type Loaded } from "../../lib/data/load";
@@ -89,7 +90,7 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (payload && loaded && rootRef.current) {
-      renderDashboard(rootRef.current, payload, { markers: [], weightByDate: {}, notes: loaded.notes });
+      renderDashboard(rootRef.current, payload, { meals: loaded.meals, weightByDate: weightByDate(loaded.weights), notes: loaded.notes });
     }
   }, [payload, loaded]);
 

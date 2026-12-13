@@ -3,21 +3,24 @@
  * 전역 D, V 대신 renderDashboard의 인자와 이 모듈 안의 상태를 쓴다.
  */
 import type { Payload } from "../core/process";
-import type { MealMarker } from "../core/types";
+import { mealMarkers } from "../core/overlay";
+import type { MealIn, MealMarker } from "../core/types";
 
 type View = Payload["views"][number];
 type BandKey = keyof View["cgm"]["bands"];
-export interface DashboardExtra { markers: MealMarker[]; weightByDate: Record<string, number>; notes: Record<string, string> }
+/** meals는 불러온 전체 식사 기록이다. 선택한 보기 구간에 맞춰 mealMarkers로 거른다. */
+export interface DashboardExtra { meals: MealIn[]; weightByDate: Record<string, number>; notes: Record<string, string> }
 
 let root: HTMLElement | null = null;
 let D: Payload | null = null;
 let V: View | null = null;
-/** 식사 표시, 체중, 메모. 아직 그리지 않는다. */
+/** 식사, 체중, 메모 */
 let X: DashboardExtra | null = null;
 
 const $ = (id: string) => root!.querySelector<HTMLElement>("#" + id)!;
 const css = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const fmt = (n: number | null | undefined) => n == null ? "–" : Math.round(n).toLocaleString("ko-KR");
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const NS = "http://www.w3.org/2000/svg";
 
 const DASH_HTML = `
@@ -67,6 +70,7 @@ const DASH_HTML = `
   <div class="legend">
     <span><i class="ln" style="background:var(--s1)"></i>통계에 포함</span>
     <span><i class="ln" style="background:var(--ink2)"></i>센서 교체 직후 (통계에서 제외)</span>
+    <span><i class="ln" style="background:var(--s2)"></i>식사</span>
   </div>
   <div class="chart" id="trace"></div>
 </div>
@@ -177,9 +181,9 @@ function renderView() {
 
   /* ---------- 일별 표 ---------- */
   $("dailyTbl").innerHTML =
-    `<thead><tr><th>날짜</th><th>${d.morningTime}</th>` + "<th>평균 혈당</th><th>목표 범위</th><th>저혈당</th><th>최저</th><th>최고</th><th>걸음 수</th><th>운동(분)</th></tr></thead><tbody>" +
+    `<thead><tr><th>날짜</th><th>${d.morningTime}</th>` + "<th>평균 혈당</th><th>목표 범위</th><th>저혈당</th><th>최저</th><th>최고</th><th>걸음 수</th><th>운동(분)</th><th>체중 (kg)</th></tr></thead><tbody>" +
     v.daily.slice().reverse().map(r =>
-      `<tr><td>${r.date}${r.n + r.excluded < 200 ? " *" : ""}${r.excluded ? " †" : ""}</td><td>${r.morning ?? "–"}</td><td>${r.mean}</td><td>${r.tir}%</td><td>${r.tbr}%</td><td>${r.min}</td><td>${r.max}</td><td>${fmt(r.steps)}</td><td>${r.exercise ?? "–"}</td></tr>`).join("") +
+      `<tr><td>${r.date}${r.n + r.excluded < 200 ? " *" : ""}${r.excluded ? " †" : ""}${X!.notes[r.date] ? `<div class="sub">${esc(X!.notes[r.date])}</div>` : ""}</td><td>${r.morning ?? "–"}</td><td>${r.mean}</td><td>${r.tir}%</td><td>${r.tbr}%</td><td>${r.min}</td><td>${r.max}</td><td>${fmt(r.steps)}</td><td>${r.exercise ?? "–"}</td><td>${X!.weightByDate[r.date] == null ? "–" : X!.weightByDate[r.date].toFixed(1)}</td></tr>`).join("") +
     "</tbody>";
 }
 
@@ -209,6 +213,7 @@ interface ChartOpts {
   areas?: { lo: number[]; hi: number[]; color: string; op: number }[];
   bars?: { ys: (number | null)[]; color: string };
   refs?: { y: number; label: string }[];
+  markers?: MealMarker[];
   tip: (i: number) => string;
 }
 
@@ -295,6 +300,24 @@ function chart(id: string, o: ChartOpts) {
   hit.addEventListener("pointermove", move as EventListener);
   hit.addEventListener("pointerdown", move as EventListener);
   hit.addEventListener("pointerleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); });
+
+  // 식사 세로선: 선 위에 올리거나 누르면 같은 툴팁 박스에 식사 내용을 보여준다.
+  for (const mk of o.markers || []) {
+    const x = sx(tms(mk.t));
+    if (x < m.l || x > m.l + pw) continue;
+    el("line", { x1: x, x2: x, y1: m.t, y2: m.t + ph, stroke: css("--s2"), "stroke-width": 1.5, ...(mk.precise ? {} : { "stroke-dasharray": "3 3" }), "pointer-events": "none" }, svg);
+    const target = el("line", { x1: x, x2: x, y1: m.t, y2: m.t + ph, stroke: "transparent", "stroke-width": 10, style: "cursor:pointer" }, svg);
+    const show = () => {
+      cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden");
+      tip.innerHTML = `${mk.t.replace("T", " ")}<br>식사: ${esc(mk.label)}`; tip.style.display = "block";
+      const rect = svg.getBoundingClientRect(), scale = rect.width / W, tw = tip.offsetWidth;
+      let left = x * scale + 12; if (left + tw > rect.width) left = x * scale - tw - 12;
+      tip.style.left = Math.max(0, left) + "px"; tip.style.top = (m.t * scale) + "px";
+    };
+    target.addEventListener("pointerenter", show);
+    target.addEventListener("pointerdown", show);
+    target.addEventListener("pointerleave", () => { tip.style.display = "none"; });
+  }
 }
 
 function dayTicks(xs: number[], every: number): [number, string][] {
@@ -337,6 +360,7 @@ function renderCharts() {
     lines: [{ ys: T.map(r => r[2] ? null : r[1]), color: S1, gap: 30 * 60000 },
             { ys: T.map(r => r[2] ? r[1] : null), color: css("--ink2"), gap: 30 * 60000 }],
     refs,
+    markers: mealMarkers(X!.meals, v.from, v.to),
     tip: i => `${T[i][0].replace("T", " ")}<br><b>${T[i][1]}</b> mg/dL${T[i][2] ? "<br>센서 교체 직후 · 통계에서 제외" : ""}`,
   });
 
