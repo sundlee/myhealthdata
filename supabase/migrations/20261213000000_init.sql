@@ -78,10 +78,20 @@ alter table cgm_readings enable row level security;
 alter table health_daily enable row level security;
 alter table uploads enable row level security;
 
-create policy own_rows on meals for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
-create policy own_rows on meal_items for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
-create policy own_rows on weights for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
-create policy own_rows on day_notes for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
-create policy own_rows on cgm_readings for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
-create policy own_rows on health_daily for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
-create policy own_rows on uploads for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+create index meal_items_meal_id_idx on meal_items (meal_id);
+
+grant select, insert, update, delete on meals to authenticated;
+grant select, insert, update, delete on meal_items to authenticated;
+grant select, insert, update, delete on weights to authenticated;
+grant select, insert, update, delete on day_notes to authenticated;
+grant select, insert, update, delete on cgm_readings to authenticated;
+grant select, insert, update, delete on health_daily to authenticated;
+grant select, insert, update, delete on uploads to authenticated;
+
+create policy own_rows on meals for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy own_rows on meal_items for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()) and exists (select 1 from meals m where m.id = meal_id and m.user_id = (select auth.uid())));
+create policy own_rows on weights for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy own_rows on day_notes for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy own_rows on cgm_readings for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy own_rows on health_daily for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy own_rows on uploads for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
