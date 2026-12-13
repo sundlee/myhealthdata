@@ -81,6 +81,12 @@ footer{margin-top:40px;color:var(--ink2);font-size:12px}
 .btn.primary{background:var(--s1);border-color:var(--s1);color:#fff}
 .btn.primary:hover{filter:brightness(1.08)}
 .btn.danger{color:var(--bad-ink)}
+.hint{position:relative;display:inline-flex}
+.hint [role="tooltip"]{position:absolute;top:calc(100% + 8px);right:0;z-index:20;width:max-content;max-width:min(280px,80vw);
+  background:var(--ink);color:var(--surface);border-radius:8px;padding:8px 12px;font-size:13px;line-height:1.5;text-align:left;
+  box-shadow:0 4px 12px rgba(0,0,0,.18);opacity:0;visibility:hidden;transition:opacity .12s;pointer-events:none}
+.hint [role="tooltip"]::before{content:"";position:absolute;bottom:100%;right:24px;border:6px solid transparent;border-bottom-color:var(--ink)}
+.hint:hover [role="tooltip"],.hint:has(:focus-visible) [role="tooltip"]{opacity:1;visibility:visible}
 .drop{display:block;margin:48px auto 0;max-width:560px;border:2px dashed var(--axis);border-radius:16px;
   background:var(--surface);padding:40px 24px;text-align:center;cursor:pointer}
 .drop.over,body.dragging .drop{border-color:var(--s1);background:color-mix(in srgb,var(--s1) 8%,var(--surface))}
@@ -98,7 +104,10 @@ footer{margin-top:40px;color:var(--ink2);font-size:12px}
 <main>
 <header>
   <div class="toolbar">
-    <button class="btn primary" id="loadBtn" type="button">새 파일 불러오기</button>
+    <span class="hint">
+      <button class="btn primary" id="loadBtn" type="button" aria-describedby="loadTip">새 파일 불러오기</button>
+      <span role="tooltip" id="loadTip">덱스콤 G7 연속 혈당측정기의 기록과 Apple 헬스킷 파일을 첨부해주세요.</span>
+    </span>
     <button class="btn danger" id="clearBtn" type="button">데이터 삭제</button>
     <button class="btn" id="themeBtn" type="button">테마</button>
   </div>
@@ -110,7 +119,7 @@ footer{margin-top:40px;color:var(--ink2);font-size:12px}
 <section id="empty" hidden>
   <label class="drop" id="dropZone">
     <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
-    <div class="big">Clarity CSV와 HealthExport JSON 파일을 끌어다 놓거나 클릭해서 선택하세요</div>
+    <div class="big">덱스콤 G7 연속 혈당측정기의 기록과 Apple 헬스킷 파일을 첨부해주세요.</div>
     <div class="sub">두 파일을 한 번에 골라도 됩니다. 파일은 브라우저 안에서만 처리되고 이 기기(IndexedDB)에만 저장됩니다.</div>
     <input type="file" class="sr-only" accept=".csv,.json,text/csv,application/json" multiple id="dropInput">
   </label>
