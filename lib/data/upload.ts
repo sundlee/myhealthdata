@@ -18,6 +18,7 @@ async function upsertChunks(sb: SupabaseClient, table: string, rows: object[], o
 export async function uploadClarity(
   sb: SupabaseClient, readings: Reading[],
 ): Promise<{ rows: number; from: string; to: string }> {
+  if (!readings.length) throw new Error("저장할 혈당 측정값이 없습니다.");
   await upsertChunks(sb, "cgm_readings", readings.map(readingToRow), "user_id,t");
   let min = Infinity, max = -Infinity;
   for (const r of readings) { if (r.t < min) min = r.t; if (r.t > max) max = r.t; }

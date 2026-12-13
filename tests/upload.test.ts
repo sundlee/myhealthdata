@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, expect, test } from "vitest";
 import { parseClarity, parseHealth } from "../lib/core/process";
+import { toTimestamptz } from "../lib/db/convert";
 import { uploadClarity, uploadHealth } from "../lib/data/upload";
 
 const dir = join(__dirname, "fixtures");
@@ -44,4 +45,22 @@ test("Health는 user_id,date,metric 기준 upsert", async () => {
 test("오류는 그대로 던진다", async () => {
   failTable = "cgm_readings";
   await expect(uploadClarity(fake, parseClarity(csv))).rejects.toThrow("boom");
+});
+test("빈 측정값은 DB 호출 없이 오류", async () => {
+  await expect(uploadClarity(fake, [])).rejects.toThrow("저장할 혈당 측정값이 없습니다.");
+  expect(calls).toEqual([]);
+});
+test("uploads 범위 값", async () => {
+  const readings = parseClarity(csv);
+  await uploadClarity(fake, readings);
+  const u = calls.find(c => c.table === "uploads")!.rows[0];
+  expect(u.range_from).toBe(toTimestamptz(readings[0].t));
+  expect(u.range_to).toBe(toTimestamptz(readings[readings.length - 1].t));
+  calls = [];
+  const h = parseHealth(json);
+  await uploadHealth(fake, h);
+  const dates = Object.values(h.series).flat().map(([d]) => d).sort();
+  const hu = calls.find(c => c.table === "uploads")!.rows[0];
+  expect(hu.range_from).toBe(`${dates[0]}T00:00:00+09:00`);
+  expect(hu.range_to).toBe(`${dates[dates.length - 1]}T00:00:00+09:00`);
 });
