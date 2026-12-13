@@ -19,10 +19,10 @@ export default function Dashboard() {
   const rootRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const msgTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [done, setDone] = useState(false);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [payload, setPayload] = useState<Payload | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const toast = useCallback((text: string) => {
     setMsg(text);
@@ -30,23 +30,28 @@ export default function Dashboard() {
     msgTimer.current = setTimeout(() => setMsg(null), 6000);
   }, []);
 
-  const refresh = useCallback(async () => {
+  /** 다시 불러온다. 실패하면 이전 화면을 그대로 두고 오류 문구 목록을 돌려준다. */
+  const refresh = useCallback(async (): Promise<string[]> => {
     const now = Date.now() + KST_MS;
-    let l: Loaded | null = null, p: Payload | null = null;
+    let l: Loaded;
     try {
       l = await loadWindow(sb, now);
     } catch (e) {
-      toast("! 데이터를 불러오지 못했습니다: " + errText(e));
+      setLoadError(errText(e));
+      return ["! 데이터를 불러오지 못했습니다: " + errText(e)];
     }
-    if (l?.readings.length) {
+    const errors: string[] = [];
+    let p: Payload | null = null;
+    if (l.readings.length) {
       try {
         p = labelWindow(buildPayload(l.readings, l.health, naiveText(now)));
       } catch (e) {
-        toast("! 데이터를 계산하지 못했습니다: " + errText(e));
+        errors.push("! 데이터를 계산하지 못했습니다: " + errText(e));
       }
     }
-    setLoaded(l); setPayload(p); setDone(true);
-  }, [sb, toast]);
+    setLoaded(l); setPayload(p); setLoadError(null);
+    return errors;
+  }, [sb]);
 
   const loadFiles = useCallback(async (fileList: FileList | null) => {
     const files = [...(fileList ?? [])];
@@ -74,11 +79,13 @@ export default function Dashboard() {
         fail.push(`${f.name}: ${errText(e)}`);
       }
     }
-    await refresh();
-    toast([...ok.map(t => "✓ " + t), ...fail.map(t => "! " + t)].join("\n"));
+    const errors = await refresh();
+    toast([...ok.map(t => "✓ " + t), ...fail.map(t => "! " + t), ...errors].join("\n"));
   }, [sb, refresh, toast]);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    refresh().then(errors => { if (errors.length) toast(errors.join("\n")); });
+  }, [refresh, toast]);
 
   useEffect(() => {
     if (payload && loaded && rootRef.current) {
@@ -126,7 +133,7 @@ export default function Dashboard() {
   }
 
   const onPick = (e: React.ChangeEvent<HTMLInputElement>) => { loadFiles(e.target.files); e.target.value = ""; };
-  const period = !done ? "" : payload ? periodText(payload) : "불러온 데이터가 없습니다.";
+  const period = payload ? periodText(payload) : loaded ? "불러온 데이터가 없습니다." : "";
 
   return (
     <main>
@@ -143,7 +150,11 @@ export default function Dashboard() {
         <div className="sub" id="period">{period}</div>
       </header>
 
-      {done && !payload && (
+      {!loaded && loadError && (
+        <div className="loaded" role="alert">데이터를 불러오지 못했습니다: {loadError}</div>
+      )}
+
+      {loaded && !payload && (
         <section id="empty">
           <label className="drop" id="dropZone">
             <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" /></svg>

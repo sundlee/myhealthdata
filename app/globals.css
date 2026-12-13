@@ -99,7 +99,10 @@ footer{margin-top:40px;color:var(--ink2);font-size:12px}
 @media (max-width:720px){
   .bottomnav{position:fixed;left:0;right:0;bottom:0;z-index:30;max-width:none;margin:0;
     padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--border);gap:0}
-  .bottomnav a{flex:1;text-align:center;border-radius:8px;padding:10px 4px}
+  .bottomnav a{flex:1;text-align:center;border-radius:8px;padding:10px 4px;
+    min-height:44px;display:flex;align-items:center;justify-content:center}
+  /* 휴대폰에서 누르는 곳은 높이 44px 이상 */
+  .btn,.filters button{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
   .bottomnav a[aria-current="page"]{border-color:transparent;background:var(--grid)}
   body{padding-bottom:calc(60px + env(safe-area-inset-bottom))}
   #msg{bottom:calc(72px + env(safe-area-inset-bottom))}
