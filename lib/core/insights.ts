@@ -1,4 +1,4 @@
-import { md, type Flagged, type Sensor } from "./process";
+import { md, type Flagged, type Sensor } from "./process.ts";
 import type { MealIn } from "./types";
 
 export const HIGH_RISE = 30;
