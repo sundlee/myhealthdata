@@ -36,18 +36,29 @@ export default function LogScreen() {
   }, []);
   useEffect(() => () => clearTimeout(msgTimer.current), []);
 
-  const reload = useCallback(async () => {
+  const dayReq = useRef(0);
+  const loadDay = useCallback(async () => {
+    const req = ++dayReq.current;
+    try {
+      const day = await listDay(sb, date);
+      if (req !== dayReq.current) return;
+      setEntries(day); setLoadError(null);
+    } catch (e) {
+      if (req === dayReq.current) setLoadError(errText(e));
+    }
+  }, [sb, date]);
+  const loadHistory = useCallback(async () => {
     try {
       const now = Date.now() + KST_MS;
-      const [day, h] = await Promise.all([listDay(sb, date), loadItemHistory(sb, now)]);
-      setEntries(day);
+      const h = await loadItemHistory(sb, now);
       setHistory({ names: h.names, frequent: frequentItems(h.recent, now) });
-      setLoadError(null);
     } catch (e) {
       setLoadError(errText(e));
     }
-  }, [sb, date]);
-  useEffect(() => { reload(); }, [reload]);
+  }, [sb]);
+  useEffect(() => { void loadDay(); }, [loadDay]);
+  useEffect(() => { void loadHistory(); }, [loadHistory]);
+  const reload = useCallback(() => Promise.all([loadDay(), loadHistory()]), [loadDay, loadHistory]);
 
   const done = () => { setEditing(null); toast("✓ 저장했습니다"); void reload(); };
   const removed = () => { setEditing(null); toast("✓ 삭제했습니다"); void reload(); };

@@ -24,14 +24,32 @@ export default function WeightForm({ save, day, initial, onSaved, onDelete }: We
   const value = Number(kg.replace(",", "."));
   const valid = kg.trim() !== "" && Number.isFinite(value) && value >= 20 && value <= 300;
 
-  const run = async (fn: () => Promise<unknown>) => {
+  const [confirming, setConfirming] = useState(false);
+
+  const submit = async () => {
     setBusy(true); setError(null);
     try {
-      await fn();
+      await save({ date, time: time || null, kg: value }, initial?.id);
       if (!initial) { setKg(""); setTime(nowIso().slice(11, 16)); }
       onSaved?.();
-    } catch {
+    } catch (e) {
+      console.error(e);
       setError("저장하지 못했습니다. 다시 로그인한 뒤 저장 버튼을 누르세요.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!initial || !onDelete) return;
+    if (!confirming) { setConfirming(true); return; }
+    setBusy(true); setError(null);
+    try {
+      await onDelete(initial.id);
+    } catch (e) {
+      console.error(e);
+      setError("삭제하지 못했습니다. 다시 로그인한 뒤 삭제 버튼을 누르세요.");
+      setConfirming(false);
     } finally {
       setBusy(false);
     }
@@ -48,11 +66,11 @@ export default function WeightForm({ save, day, initial, onSaved, onDelete }: We
       {error && <div role="alert" className="lf-err">{error}</div>}
       <div className="lf-actions">
         <button type="button" className="btn primary" disabled={!valid || busy || !date}
-          onClick={() => run(() => save({ date, time: time || null, kg: value }, initial?.id))}>
+          onClick={submit}>
           {initial ? "수정 저장" : "저장"}
         </button>
         {initial && onDelete && (
-          <button type="button" className="btn danger" disabled={busy} onClick={() => run(() => onDelete(initial.id))}>삭제</button>
+          <button type="button" className="btn danger" disabled={busy} onClick={remove}>{confirming ? "삭제 확인" : "삭제"}</button>
         )}
       </div>
     </div>

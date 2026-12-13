@@ -44,24 +44,39 @@ export default function MealForm({ kind, save, names, frequent, day, initial, on
     setName(""); setAmount("");
   };
 
-  const run = async (fn: () => Promise<unknown>) => {
+  const [confirming, setConfirming] = useState(false);
+  const timeOk = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(time) && Number.isFinite(Date.parse(time + ":00Z"));
+
+  const submit = async () => {
     setBusy(true); setError(null);
     try {
-      await fn();
+      await save({ eatenAt: Date.parse(time + ":00Z"), kind, note: note.trim() || null, items }, initial?.id);
       if (!initial) {
         setItems([]); setNote(""); setName(""); setAmount(""); setTime(defaultTime(day));
       }
       onSaved?.();
-    } catch {
+    } catch (e) {
+      console.error(e);
       setError("저장하지 못했습니다. 다시 로그인한 뒤 저장 버튼을 누르세요.");
     } finally {
       setBusy(false);
     }
   };
 
-  const submit = () => run(() => save({
-    eatenAt: Date.parse(time + ":00Z"), kind, note: note.trim() || null, items,
-  }, initial?.id));
+  const remove = async () => {
+    if (!initial || !onDelete) return;
+    if (!confirming) { setConfirming(true); return; }
+    setBusy(true); setError(null);
+    try {
+      await onDelete(initial.id);
+    } catch (e) {
+      console.error(e);
+      setError("삭제하지 못했습니다. 다시 로그인한 뒤 삭제 버튼을 누르세요.");
+      setConfirming(false);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="card logform">
@@ -120,11 +135,11 @@ export default function MealForm({ kind, save, names, frequent, day, initial, on
       {error && <div role="alert" className="lf-err">{error}</div>}
 
       <div className="lf-actions">
-        <button type="button" className="btn primary" disabled={items.length === 0 || busy} onClick={submit}>
+        <button type="button" className="btn primary" disabled={items.length === 0 || !timeOk || busy} onClick={submit}>
           {initial ? "수정 저장" : "저장"}
         </button>
         {initial && onDelete && (
-          <button type="button" className="btn danger" disabled={busy} onClick={() => run(() => onDelete(initial.id))}>삭제</button>
+          <button type="button" className="btn danger" disabled={busy} onClick={remove}>{confirming ? "삭제 확인" : "삭제"}</button>
         )}
       </div>
     </div>
