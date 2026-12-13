@@ -35,22 +35,29 @@ export async function saveMeal(sb: SupabaseClient, d: MealDraft, id?: string): P
     .filter((it) => it.name !== "");
   if (items.length === 0) throw new Error("항목이 없습니다");
 
-  let mealId: string;
+  const newItems = (mealId: string) =>
+    items.map((it, position) => ({ meal_id: mealId, position, name: it.name, amount: it.amount }));
+
   if (id) {
+    // 새 항목을 넣은 뒤에만 옛 항목을 지운다. 중간에 실패해도 식사가 항목 없이 남지 않는다.
+    const old = (check(await sb.from("meal_items").select("id").eq("meal_id", id)) ?? []) as { id: string }[];
     check(await sb.from("meals").update({
       eaten_at: toTimestamptz(d.eatenAt), kind: d.kind, note: d.note, updated_at: new Date().toISOString(),
     }).eq("id", id));
-    check(await sb.from("meal_items").delete().eq("meal_id", id));
-    mealId = id;
-  } else {
-    const row = check(await sb.from("meals").insert({
-      eaten_at: toTimestamptz(d.eatenAt), kind: d.kind, time_precise: true, unknown: false, note: d.note,
-    }).select("id").single()) as { id: string };
-    mealId = row.id;
+    check(await sb.from("meal_items").insert(newItems(id)));
+    if (old.length > 0) check(await sb.from("meal_items").delete().in("id", old.map((o) => o.id)));
+    return id;
   }
-  check(await sb.from("meal_items").insert(
-    items.map((it, position) => ({ meal_id: mealId, position, name: it.name, amount: it.amount }))));
-  return mealId;
+
+  const row = check(await sb.from("meals").insert({
+    eaten_at: toTimestamptz(d.eatenAt), kind: d.kind, time_precise: true, unknown: false, note: d.note,
+  }).select("id").single()) as { id: string };
+  const { error } = await sb.from("meal_items").insert(newItems(row.id));
+  if (error) {
+    await sb.from("meals").delete().eq("id", row.id); // 최선을 다한 정리
+    throw new Error(error.message);
+  }
+  return row.id;
 }
 
 export async function deleteMeal(sb: SupabaseClient, id: string): Promise<void> {
@@ -121,7 +128,7 @@ export function frequentItems(
 ): { name: string; amount: string | null }[] {
   const acc = new Map<string, { count: number; last: number; amount: string | null }>();
   for (const it of items) {
-    if (it.eatenAt < now - 30 * DAY || it.eatenAt > now) continue;
+    if (it.eatenAt < now - 30 * DAY) continue;
     const a = acc.get(it.name);
     if (!a) acc.set(it.name, { count: 1, last: it.eatenAt, amount: it.amount });
     else {

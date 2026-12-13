@@ -1,12 +1,15 @@
 import { beforeEach, expect, test } from "vitest";
-import { deleteMeal, frequentItems, listDay, loadItemHistory, saveMeal, saveWeight, suggestNames } from "../lib/data/log";
+import { deleteMeal, deleteWeight, frequentItems, listDay, loadItemHistory, saveMeal, saveWeight, suggestNames } from "../lib/data/log";
 import { toTimestamptz } from "../lib/db/convert";
 
 type Row = Record<string, any>;
 let db: Record<string, Row[]>;
 let ins: Record<string, Row[]>;
-let ups: { table: string; row: Row; id: any }[];
-let dels: { table: string; col: string; v: any }[];
+type Filt = [op: string, col: string, v: any];
+let ups: { table: string; row: Row; id: any; filters: Filt[] }[];
+let dels: { table: string; filters: Filt[] }[];
+let failAt: number | null; // N번째 호출(1부터)이 오류를 돌려준다
+let callNo: number;
 let ranges: { table: string; from: number; to: number }[];
 let seq: number;
 
@@ -15,6 +18,7 @@ function fakeSb(): any {
   return {
     from(table: string) {
       const filters: ((r: Row) => boolean)[] = [];
+      const rec: Filt[] = [];
       let mode: "select" | "insert" | "update" | "delete" = "select";
       let payload: any;
       let sorts: { col: string; asc: boolean }[] = [];
@@ -26,9 +30,10 @@ function fakeSb(): any {
         update: (p: any) => { mode = "update"; payload = p; return q; },
         delete: () => { mode = "delete"; return q; },
         single: () => { single = true; return q; },
-        eq: (c: string, v: any) => { filters.push(r => r[c] === v); return q; },
-        gte: (c: string, v: any) => { filters.push(r => r[c] >= v); return q; },
-        lt: (c: string, v: any) => { filters.push(r => r[c] < v); return q; },
+        eq: (c: string, v: any) => { rec.push(["eq", c, v]); filters.push(r => r[c] === v); return q; },
+        in: (c: string, v: any[]) => { rec.push(["in", c, v]); filters.push(r => v.includes(r[c])); return q; },
+        gte: (c: string, v: any) => { rec.push(["gte", c, v]); filters.push(r => r[c] >= v); return q; },
+        lt: (c: string, v: any) => { rec.push(["lt", c, v]); filters.push(r => r[c] < v); return q; },
         order: (col: string, o?: { ascending?: boolean; referencedTable?: string }) => {
           if (!o?.referencedTable) sorts.push({ col, asc: o?.ascending !== false });
           return q;
@@ -36,6 +41,12 @@ function fakeSb(): any {
         range: (a: number, b: number) => { ranges.push({ table, from: a, to: b }); lim = [a, b]; return q; },
         then(res: (v: any) => any, rej?: (e: any) => any) {
           let data: any;
+          if (++callNo === failAt) {
+            if (mode === "update") ups.push({ table, row: payload, id: null, filters: rec });
+            if (mode === "delete") dels.push({ table, filters: rec });
+            if (mode === "insert") (ins[table] ??= []).push(...(Array.isArray(payload) ? payload : [payload]));
+            return Promise.resolve({ data: null, error: { message: "boom" } }).then(res, rej);
+          }
           if (mode === "insert") {
             const list = Array.isArray(payload) ? payload : [payload];
             (ins[table] ??= []).push(...list);
@@ -43,11 +54,10 @@ function fakeSb(): any {
             if (single) data = data[0];
           } else if (mode === "update") {
             const row = (db[table] ?? []).find(r => filters.every(f => f(r)));
-            ups.push({ table, row: payload, id: row?.id });
+            ups.push({ table, row: payload, id: row?.id, filters: rec });
             data = null;
           } else if (mode === "delete") {
-            const f = filters.length;
-            dels.push({ table, col: "?", v: f });
+            dels.push({ table, filters: rec });
             data = null;
           } else {
             let rows = (db[table] ?? []).filter(r => filters.every(f => f(r)));
@@ -67,7 +77,7 @@ function fakeSb(): any {
 
 const DAY = 86_400_000;
 beforeEach(() => {
-  db = { meals: [], meal_items: [], weights: [] }; ins = {}; ups = []; dels = []; ranges = []; seq = 0;
+  db = { meals: [], meal_items: [], weights: [] }; ins = {}; ups = []; dels = []; ranges = []; seq = 0; failAt = null; callNo = 0;
 });
 
 test("추천: 앞부분 일치가 먼저", () => {
@@ -84,6 +94,11 @@ test("자주 먹은 것: 30일 안, 횟수순, 마지막 양", () => {
   expect(frequentItems(items, now)).toEqual([{ name: "두유", amount: "1개" }, { name: "오이", amount: "1개" }]);
 });
 
+test("자주 먹은 것: 시계 오차로 약간 미래인 기록도 센다", () => {
+  const now = Date.parse("2026-12-13T12:00:00Z");
+  expect(frequentItems([{ name: "두유", amount: "1개", eatenAt: now + 60_000 }], now)).toEqual([{ name: "두유", amount: "1개" }]);
+});
+
 test("항목 없는 식사는 저장하지 않는다", async () => {
   await expect(saveMeal(fakeSb(), { eatenAt: 0, kind: "meal", note: null, items: [] })).rejects.toThrow("항목이 없습니다");
 });
@@ -98,16 +113,32 @@ test("저장할 때 eaten_at은 timestamptz, 이름은 정리", async () => {
   expect(ins.meal_items[1]).toMatchObject({ name: "오이", position: 1 });
 });
 
-test("수정: 식사 행 갱신, 항목 삭제 후 다시 입력", async () => {
+test("수정: 식사 행 갱신, 새 항목을 넣은 뒤 옛 항목 id만 지운다", async () => {
   db.meals.push({ id: "m1" });
+  db.meal_items.push({ id: "i1", meal_id: "m1" }, { id: "i2", meal_id: "m1" }, { id: "i9", meal_id: "other" });
   const id = await saveMeal(fakeSb(), { eatenAt: Date.parse("2026-12-13T11:42:00Z"), kind: "supplement", note: "메모", items: [{ name: "비타민", amount: null }] }, "m1");
   expect(id).toBe("m1");
   expect(ups[0].table).toBe("meals");
+  expect(ups[0].filters).toEqual([["eq", "id", "m1"]]);
   expect(ups[0].row).toMatchObject({ eaten_at: "2026-12-13T02:42:00.000Z", kind: "supplement", note: "메모" });
   expect(typeof ups[0].row.updated_at).toBe("string");
-  expect(dels.map(d => d.table)).toEqual(["meal_items"]);
+  expect(dels).toEqual([{ table: "meal_items", filters: [["in", "id", ["i1", "i2"]]] }]);
   expect(ins.meals).toBeUndefined();
   expect(ins.meal_items[0]).toMatchObject({ meal_id: "m1", name: "비타민", position: 0 });
+});
+
+test("수정 중 항목 입력이 실패하면 옛 항목을 지우지 않는다", async () => {
+  db.meals.push({ id: "m1" });
+  db.meal_items.push({ id: "i1", meal_id: "m1" });
+  failAt = 3; // select, update, insert
+  await expect(saveMeal(fakeSb(), { eatenAt: 0, kind: "meal", note: null, items: [{ name: "두유", amount: null }] }, "m1")).rejects.toThrow("boom");
+  expect(dels).toEqual([]);
+});
+
+test("새 식사의 항목 입력이 실패하면 방금 만든 식사 행을 지운다", async () => {
+  failAt = 2; // meals insert, meal_items insert
+  await expect(saveMeal(fakeSb(), { eatenAt: 0, kind: "meal", note: null, items: [{ name: "두유", amount: null }] })).rejects.toThrow("boom");
+  expect(dels).toEqual([{ table: "meals", filters: [["eq", "id", "id1"]] }]);
 });
 
 test("체중 저장: 시각 있음/없음, 수정", async () => {
@@ -115,12 +146,18 @@ test("체중 저장: 시각 있음/없음, 수정", async () => {
   await saveWeight(fakeSb(), { date: "2026-12-13", time: "07:10", kg: 88.2 });
   await saveWeight(fakeSb(), { date: "2026-12-13", time: null, kg: 88 }, "w1");
   expect(ins.weights[0]).toEqual({ measured_on: "2026-12-13", measured_time: "07:10", kg: 88.2 });
+  expect(ups[0].filters).toEqual([["eq", "id", "w1"]]);
   expect(ups[0]).toMatchObject({ table: "weights", id: "w1", row: { measured_on: "2026-12-13", measured_time: null, kg: 88 } });
 });
 
 test("식사 삭제는 meals 행을 지운다", async () => {
   await deleteMeal(fakeSb(), "m1");
-  expect(dels[0].table).toBe("meals");
+  expect(dels).toEqual([{ table: "meals", filters: [["eq", "id", "m1"]] }]);
+});
+
+test("체중 삭제는 id로 지운다", async () => {
+  await deleteWeight(fakeSb(), "w1");
+  expect(dels).toEqual([{ table: "weights", filters: [["eq", "id", "w1"]] }]);
 });
 
 test("하루 목록: 시각순, 시각 없는 체중이 먼저, 전체 기록 포함", async () => {
