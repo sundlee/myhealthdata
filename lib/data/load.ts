@@ -1,0 +1,82 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { HealthData, Reading } from "../core/process";
+import type { MealIn, WeightIn } from "../core/types";
+import { snapToSensor, windowStart } from "../core/window";
+import { fromTimestamptz, kstDate, rowsToHealth, rowToReading, toTimestamptz } from "../db/convert";
+import type { CgmRow, DayNoteRow, HealthRow, MealItemRow, MealRow, WeightRow } from "../db/types";
+import { CHUNK } from "./upload";
+
+export interface Loaded {
+  readings: Reading[];
+  health: HealthData | null;
+  meals: MealIn[];
+  weights: WeightIn[];
+  notes: Record<string, string>;
+}
+
+type MealWithItems = Pick<MealRow, "id" | "eaten_at" | "kind" | "time_precise" | "unknown" | "note"> & {
+  meal_items: Pick<MealItemRow, "position" | "name" | "amount">[] | null;
+};
+
+function rows<T>({ data, error }: { data: unknown; error: { message: string } | null }): T[] {
+  if (error) throw new Error(error.message);
+  return (data ?? []) as T[];
+}
+
+/** 최근 90일(경계에 걸린 센서는 처음부터)의 혈당, 건강, 식사, 체중, 메모를 읽는다. */
+export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<Loaded> {
+  const boundary = windowStart(nowNaive);
+
+  // 경계 뒤 첫 측정값과 그 센서의 첫 측정값
+  const [first] = rows<Pick<CgmRow, "t" | "transmitter_id">>(await sb.from("cgm_readings")
+    .select("t, transmitter_id").gte("t", toTimestamptz(boundary)).order("t").limit(1));
+  let firstOfTid: number | null = null;
+  if (first) {
+    const [f] = rows<Pick<CgmRow, "t">>(await sb.from("cgm_readings")
+      .select("t").eq("transmitter_id", first.transmitter_id).order("t").limit(1));
+    if (f) firstOfTid = fromTimestamptz(f.t);
+  }
+  const start = snapToSensor(boundary, first ? { t: fromTimestamptz(first.t), tid: first.transmitter_id } : null, firstOfTid);
+  const startTs = toTimestamptz(start), startDay = kstDate(start);
+
+  // 혈당: 한 번에 최대 1000행이므로 나눠 읽는다.
+  const readings: Reading[] = [];
+  for (let i = 0; ; i += CHUNK) {
+    const page = rows<CgmRow>(await sb.from("cgm_readings")
+      .select("t, g, transmitter_id, transmitter_secs").gte("t", startTs).order("t").range(i, i + CHUNK - 1));
+    for (const r of page) readings.push(rowToReading(r));
+    if (page.length < CHUNK) break;
+  }
+
+  const [healthRows, mealRows, weightRows, noteRows, uploadRows] = await Promise.all([
+    sb.from("health_daily").select("date, metric, value").gte("date", startDay).then(rows<HealthRow>),
+    sb.from("meals").select("id, eaten_at, kind, time_precise, unknown, note, meal_items(position, name, amount)")
+      .gte("eaten_at", startTs).order("eaten_at").then(rows<MealWithItems>),
+    sb.from("weights").select("measured_on, measured_time, kg").gte("measured_on", startDay)
+      .order("measured_on").then(rows<Pick<WeightRow, "measured_on" | "measured_time" | "kg">>),
+    sb.from("day_notes").select("date, note").gte("date", startDay).then(rows<DayNoteRow>),
+    sb.from("uploads").select("export_day").eq("kind", "health")
+      .order("uploaded_at", { ascending: false }).limit(1).then(rows<{ export_day: string | null }>),
+  ]);
+
+  const health = healthRows.length
+    ? rowsToHealth(healthRows.map(r => ({ ...r, value: Number(r.value) })), uploadRows[0]?.export_day ?? null)
+    : null;
+  const meals: MealIn[] = mealRows.map(m => ({
+    id: m.id,
+    eatenAt: fromTimestamptz(m.eaten_at),
+    kind: m.kind,
+    timePrecise: m.time_precise,
+    unknown: m.unknown,
+    note: m.note,
+    items: (m.meal_items ?? []).slice().sort((a, b) => a.position - b.position)
+      .map(it => ({ name: it.name, amount: it.amount })),
+  }));
+  const weights: WeightIn[] = weightRows.map(w => ({
+    date: w.measured_on, time: w.measured_time ? w.measured_time.slice(0, 5) : null, kg: Number(w.kg),
+  }));
+  const notes: Record<string, string> = {};
+  for (const n of noteRows) notes[n.date] = n.note;
+
+  return { readings, health, meals, weights, notes };
+}

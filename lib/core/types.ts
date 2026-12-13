@@ -1,0 +1,16 @@
+/** 식사 또는 영양제 기록. eatenAt은 naive ms(한국 벽시계 시각). items는 position 순서다. */
+export interface MealIn {
+  id: string;
+  eatenAt: number;
+  kind: "meal" | "supplement";
+  timePrecise: boolean;
+  unknown: boolean;
+  note: string | null;
+  items: { name: string; amount: string | null }[];
+}
+
+/** 체중 기록. date는 "YYYY-MM-DD", time은 "HH:MM" 또는 null(시각을 모르는 지난 기록). */
+export interface WeightIn { date: string; time: string | null; kg: number }
+
+/** 혈당 차트에 그리는 식사 표시. t는 "YYYY-MM-DDTHH:MM"이다. (Task 6에서 만든다) */
+export interface MealMarker { t: string; label: string; precise: boolean }

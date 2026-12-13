@@ -1,3 +1,5 @@
+import Dashboard from "../../components/dashboard/Dashboard";
+
 export default function Page() {
-  return <main>준비 중</main>;
+  return <Dashboard />;
 }

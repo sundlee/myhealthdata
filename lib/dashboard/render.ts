@@ -1,0 +1,401 @@
+/**
+ * 대시보드 그리기. template.html의 스크립트를 옮겼다. 문구와 계산은 바꾸지 않았다.
+ * 전역 D, V 대신 renderDashboard의 인자와 이 모듈 안의 상태를 쓴다.
+ */
+import type { Payload } from "../core/process";
+import type { MealMarker } from "../core/types";
+
+type View = Payload["views"][number];
+type BandKey = keyof View["cgm"]["bands"];
+export interface DashboardExtra { markers: MealMarker[]; weightByDate: Record<string, number>; notes: Record<string, string> }
+
+let root: HTMLElement | null = null;
+let D: Payload | null = null;
+let V: View | null = null;
+/** 식사 표시, 체중, 메모. 아직 그리지 않는다. */
+let X: DashboardExtra | null = null;
+
+const $ = (id: string) => root!.querySelector<HTMLElement>("#" + id)!;
+const css = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt = (n: number | null | undefined) => n == null ? "–" : Math.round(n).toLocaleString("ko-KR");
+const NS = "http://www.w3.org/2000/svg";
+
+const DASH_HTML = `
+<div class="filterbar">
+  <span class="sub">보기 구간</span>
+  <div class="filters" id="viewSel" role="radiogroup" aria-label="보기 구간"></div>
+</div>
+
+<h2>혈당 요약</h2>
+<div class="sub">국제 합의(ATTD 2019) 목표 기준과 비교합니다.</div>
+<div class="sub" id="exNote"></div>
+<div class="card hero">
+  <div class="hero-main">
+    <div class="sub">목표 범위(70–180 mg/dL) 안에 있던 시간</div>
+    <div class="v" id="heroTir"></div>
+    <div id="heroSt"></div>
+  </div>
+  <div class="tiles" id="tiles"></div>
+</div>
+
+<div class="card">
+  <div class="ct">혈당 범위별 시간 비율</div>
+  <div class="seg" id="seg" role="img"></div>
+  <div class="legend" id="segLegend"></div>
+</div>
+
+<h2 id="morningTitle">아침 혈당</h2>
+<div class="sub" id="morningDesc"></div>
+<div class="card">
+  <div class="tiles" id="morningTiles"></div>
+  <div class="chart" id="morning"></div>
+</div>
+
+<h2>하루 혈당 패턴 (AGP)</h2>
+<div class="sub">선택한 구간을 하루 24시간에 겹쳐 그렸습니다.</div>
+<div class="card">
+  <div class="legend">
+    <span><i class="ln" style="background:var(--s1)"></i>중앙값</span>
+    <span><i class="sw" style="background:var(--s1);opacity:.35"></i>25–75%</span>
+    <span><i class="sw" style="background:var(--s1);opacity:.15"></i>5–95%</span>
+  </div>
+  <div class="chart" id="agp"></div>
+</div>
+
+<h2>혈당 기록</h2>
+<div class="card">
+  <div class="legend">
+    <span><i class="ln" style="background:var(--s1)"></i>통계에 포함</span>
+    <span><i class="ln" style="background:var(--ink2)"></i>센서 교체 직후 (통계에서 제외)</span>
+  </div>
+  <div class="chart" id="trace"></div>
+</div>
+
+<h2>일별 요약</h2>
+<div class="sub">혈당과 Apple 건강 데이터를 날짜별로 합쳤습니다.</div>
+<div class="card tablewrap"><table id="dailyTbl"></table>
+  <div class="note">* 측정 개수가 하루의 70% 미만인 날입니다 (시작일, 마지막 날, 센서 교체일).</div>
+  <div class="note">† 센서 교체 직후 측정값을 뺀 날입니다. 이 날의 값은 남은 측정값으로만 계산했습니다.</div>
+</div>
+
+<h2>활동과 심폐 체력</h2>
+<div class="sub" id="healthNote"></div>
+<div class="grid2">
+  <div class="card"><div class="ct">일별 걸음 수</div><div class="sub" id="stepsAvg"></div><div class="chart" id="steps"></div></div>
+  <div class="card"><div class="ct">일별 운동 시간 (분)</div><div class="sub" id="exerAvg"></div><div class="chart" id="exer"></div></div>
+  <div class="card"><div class="ct">VO₂ Max (mL/kg/min)</div><div class="sub" id="vo2Avg"></div><div class="chart" id="vo2"></div></div>
+  <div class="card"><div class="ct">걷기 평균 심박수 (bpm)</div><div class="sub" id="whrAvg"></div><div class="chart" id="whr"></div></div>
+</div>
+
+`;
+
+/** 페이지 머리말의 기간 문구 */
+export function periodText(p: Payload): string {
+  const ALL = p.views[0].cgm;
+  return `혈당 ${ALL.start} ~ ${ALL.end} (${ALL.days}일, ${ALL.nAll.toLocaleString()}회 측정)` +
+    (p.hasHealth ? ` · Apple 건강 ${p.healthFrom} 부터 (센서 부착 이후)` : " · Apple 건강 데이터 없음") +
+    ` · 불러온 시각 ${p.generated}`;
+}
+
+/** 꼬리말의 원본 문구 */
+export function sourceText(p: Payload): string {
+  return "원본: " + p.sources.join(", ");
+}
+
+/** root 안에 대시보드를 그린다. */
+export function renderDashboard(el: HTMLElement, payload: Payload, extra: DashboardExtra): void {
+  root = el; D = payload; X = extra;
+  root.innerHTML = DASH_HTML;
+  V = D.views[0];
+  try { V = D.views.find(v => v.key === localStorage.getItem("view")) || V; } catch (e) {}
+  renderAll();
+}
+
+/** 테마나 화면 폭이 바뀌면 차트만 다시 그린다. 그린 대시보드가 없으면 아무것도 하지 않는다. */
+export function redrawCharts(): void {
+  if (root?.isConnected && D && V) renderCharts();
+}
+
+/* ---------- 보기 구간 선택 ---------- */
+function renderSelector() {
+  const d = D!;
+  $("viewSel").innerHTML = d.views.map(v =>
+    `<button type="button" role="radio" aria-checked="${v === V}" data-key="${v.key}">${v === V ? "<b aria-hidden=\"true\">✓</b> " : ""}${v.label}</button>`).join("");
+  $("viewSel").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => {
+    V = d.views.find(v => v.key === b.dataset.key)!;
+    try { localStorage.setItem("view", V.key); } catch (e) {}
+    renderAll();
+  });
+}
+
+function status(ok: boolean, text: string) {
+  return `<div class="st ${ok ? "ok" : "no"}"><span aria-hidden="true">${ok ? "✓" : "!"}</span>${text}</div>`;
+}
+
+function renderView() {
+  const d = D!, v = V!;
+  const C = v.cgm, B = C.bands;
+  const notes: string[] = [];
+  if (C.nExcluded) notes.push(`센서 교체(${C.sensorStarts.join(", ")}) 후 ${d.warmupHours}시간 동안의 측정값 ${C.nExcluded}개는 초기 오차로 보고 통계에서 뺐습니다.`);
+  if (C.sensorStartKnown === false) notes.push("이 센서는 내보내기 기간 이전에 시작했습니다. 그래서 제외 구간이 없습니다.");
+  if (C.sensorFrom) notes.push(`측정 구간: ${C.sensorFrom} ~ ${C.sensorTo}, 통계에 쓴 측정값 ${C.n.toLocaleString()}개.`);
+  $("exNote").innerHTML = notes.join("<br>");
+  $("heroTir").textContent = B.in + "%";
+  const MG = C.morning;
+  $("morningTitle").textContent = `${d.morningLabel} 혈당`;
+  $("morningDesc").textContent = `매일 ${d.morningTime}에 가장 가까운 측정값입니다 (앞뒤 ${d.morningGap}분 이내). 센서 교체 직후 측정값은 쓰지 않습니다.`;
+  $("morningTiles").innerHTML = MG
+    ? ([["평균", MG.mean, "mg/dL"], ["최저", MG.min, "mg/dL"], ["최고", MG.max, "mg/dL"], ["기록 일수", MG.days, "일"]] as const)
+        .map(([l, val, u]) => `<div class="tile"><div class="l">${l}</div><div class="v">${val}<span class="u">${u}</span></div></div>`).join("")
+    : `<div class="sub">이 구간에는 ${d.morningLabel} 측정값이 없습니다.</div>`;
+  $("heroSt").innerHTML = status(B.in >= 70, B.in >= 70 ? "목표(70% 이상) 달성" : "목표(70% 이상) 미달");
+
+  const tbr = +(B.low + B.vlow).toFixed(1);
+  const tiles: [string, number, string, [boolean, string] | null][] = [
+    ["평균 혈당", C.mean, "mg/dL", null],
+    ["GMI (추정 당화혈색소)", C.gmi, "%", [C.gmi < 7, "목표 7% 미만"]],
+    ["변동계수 (CV)", C.cv, "%", [C.cv <= 36, "목표 36% 이하"]],
+    ["저혈당 시간 (<70)", tbr, "%", [tbr < 4, "목표 4% 미만"]],
+    ["심한 저혈당 (<54)", B.vlow, "%", [B.vlow < 1, "목표 1% 미만"]],
+    ["센서 착용률", C.wear, "%", [C.wear >= 70, "권장 70% 이상"]],
+  ];
+  $("tiles").innerHTML = tiles.map(([l, val, u, s]) =>
+    `<div class="tile"><div class="l">${l}</div><div class="v">${val}<span class="u">${u}</span></div>${s ? status(s[0], s[1]) : ""}</div>`).join("");
+
+  const SEG: [BandKey, string, string, boolean][] = [
+    ["vlow", "매우 낮음 <54", "--vlow", false],
+    ["low", "낮음 54–69", "--low", false],
+    ["in", "목표 70–180", "--in", false],
+    ["high", "높음 181–250", "--high", true],
+    ["vhigh", "매우 높음 >250", "--vhigh", false],
+  ];
+  $("seg").setAttribute("aria-label", SEG.map(([k, n]) => `${n}: ${B[k]}%`).join(", "));
+  $("seg").innerHTML = SEG.filter(([k]) => B[k] > 0).map(([k, n, c, dark]) =>
+    `<div class="${dark ? "dark" : ""}" style="flex:${B[k]} 1 0;background:var(${c})" title="${n} mg/dL: ${B[k]}%">${B[k] >= 6 ? B[k] + "%" : ""}</div>`).join("");
+  $("segLegend").innerHTML = SEG.map(([k, n, c]) =>
+    `<span><i class="sw" style="background:var(${c})"></i>${n}: ${B[k]}%</span>`).join("");
+
+  /* ---------- 일별 표 ---------- */
+  $("dailyTbl").innerHTML =
+    `<thead><tr><th>날짜</th><th>${d.morningTime}</th>` + "<th>평균 혈당</th><th>목표 범위</th><th>저혈당</th><th>최저</th><th>최고</th><th>걸음 수</th><th>운동(분)</th></tr></thead><tbody>" +
+    v.daily.slice().reverse().map(r =>
+      `<tr><td>${r.date}${r.n + r.excluded < 200 ? " *" : ""}${r.excluded ? " †" : ""}</td><td>${r.morning ?? "–"}</td><td>${r.mean}</td><td>${r.tir}%</td><td>${r.tbr}%</td><td>${r.min}</td><td>${r.max}</td><td>${fmt(r.steps)}</td><td>${r.exercise ?? "–"}</td></tr>`).join("") +
+    "</tbody>";
+}
+
+/* ---------- 차트 엔진 ---------- */
+function el(tag: string, attrs: Record<string, string | number>, parent?: Element): SVGElement {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const tms = (s: string) => new Date(s).getTime();
+
+function niceTicks(min: number, max: number, n: number): number[] {
+  const step0 = (max - min) / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= step0)!;
+  const out: number[] = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) out.push(+v.toFixed(6));
+  return out;
+}
+
+interface ChartLine { ys: (number | null)[]; color: string; gap?: number; dots?: boolean }
+interface ChartOpts {
+  label?: string; h?: number; xs: number[]; yTicks?: number;
+  x: { min: number; max: number; ticks: [number, string][] };
+  y: { min: number; max: number };
+  lines?: ChartLine[];
+  areas?: { lo: number[]; hi: number[]; color: string; op: number }[];
+  bars?: { ys: (number | null)[]; color: string };
+  refs?: { y: number; label: string }[];
+  tip: (i: number) => string;
+}
+
+function chart(id: string, o: ChartOpts) {
+  const box = $(id); box.innerHTML = "";
+  const W = box.clientWidth || 600, H = o.h || 240;
+  const m = { l: 44, r: o.refs ? 56 : 12, t: 10, b: 26 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const sx = (v: number) => m.l + (v - o.x.min) / (o.x.max - o.x.min) * pw;
+  const sy = (v: number) => m.t + ph - (Math.max(o.y.min, Math.min(o.y.max, v)) - o.y.min) / (o.y.max - o.y.min) * ph;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": o.label || "" }, box);
+
+  for (const t of niceTicks(o.y.min, o.y.max, o.yTicks || 4)) {
+    el("line", { x1: m.l, x2: m.l + pw, y1: sy(t), y2: sy(t), stroke: css("--grid"), "stroke-width": 1 }, svg);
+    el("text", { x: m.l - 6, y: sy(t) + 4, "text-anchor": "end", fill: css("--ink2"), "font-size": 11 }, svg).textContent = t.toLocaleString("ko-KR");
+  }
+  el("line", { x1: m.l, x2: m.l + pw, y1: m.t + ph, y2: m.t + ph, stroke: css("--axis") }, svg);
+  let lastX = -1e9;
+  for (const [v, lab] of o.x.ticks) {
+    const x = sx(v);
+    if (x < m.l - 1 || x > m.l + pw + 1 || x - lastX < 44) continue;
+    lastX = x;
+    el("text", { x, y: H - 6, "text-anchor": "middle", fill: css("--ink2"), "font-size": 11 }, svg).textContent = lab;
+  }
+
+  for (const a of o.areas || []) {
+    let d = "";
+    o.xs.forEach((x, i) => d += (i ? "L" : "M") + sx(x) + "," + sy(a.hi[i]));
+    for (let i = o.xs.length - 1; i >= 0; i--) d += "L" + sx(o.xs[i]) + "," + sy(a.lo[i]);
+    el("path", { d: d + "Z", fill: a.color, "fill-opacity": a.op }, svg);
+  }
+  if (o.bars) {
+    const bars = o.bars;
+    const slot = pw / o.xs.length, bw = Math.max(1, Math.min(24, slot - 2));
+    o.xs.forEach((x, i) => {
+      const v = bars.ys[i]; if (v == null) return;
+      const x0 = sx(x) - bw / 2, y0 = sy(v), hgt = m.t + ph - y0, r = Math.min(4, bw / 2, hgt);
+      el("path", { d: `M${x0},${m.t + ph}V${y0 + r}Q${x0},${y0} ${x0 + r},${y0}H${x0 + bw - r}Q${x0 + bw},${y0} ${x0 + bw},${y0 + r}V${m.t + ph}Z`, fill: bars.color }, svg);
+    });
+  }
+  for (const r of o.refs || []) {
+    el("line", { x1: m.l, x2: m.l + pw, y1: sy(r.y), y2: sy(r.y), stroke: css("--ink2"), "stroke-width": 1.5, "stroke-dasharray": "6 4" }, svg);
+    el("text", { x: m.l + pw + 6, y: sy(r.y) + 4, fill: css("--ink2"), "font-size": 11 }, svg).textContent = r.label;
+  }
+  for (const L of o.lines || []) {
+    let d = "", pen = false;
+    o.xs.forEach((x, i) => {
+      const v = L.ys[i];
+      if (v == null || (L.gap && i && x - o.xs[i - 1] > L.gap)) { pen = false; if (v == null) return; }
+      d += (pen ? "L" : "M") + sx(x).toFixed(1) + "," + sy(v).toFixed(1); pen = true;
+    });
+    el("path", { d, fill: "none", stroke: L.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+    if (L.dots) o.xs.forEach((x, i) => {
+      const v = L.ys[i];
+      if (v != null) el("circle", { cx: sx(x), cy: sy(v), r: 4, fill: L.color, stroke: css("--surface"), "stroke-width": 2 }, svg);
+    });
+  }
+
+  // 호버: 크로스헤어 + 툴팁
+  const cross = el("line", { y1: m.t, y2: m.t + ph, stroke: css("--axis"), "stroke-width": 1, visibility: "hidden" }, svg);
+  const dot = el("circle", { r: 4, fill: (o.lines && o.lines[0] ? o.lines[0].color : o.bars!.color), stroke: css("--surface"), "stroke-width": 2, visibility: "hidden" }, svg);
+  const tip = document.createElement("div"); tip.className = "tip"; box.appendChild(tip);
+  const hit = el("rect", { x: m.l, y: m.t, width: pw, height: ph, fill: "transparent" }, svg);
+  const move = (ev: PointerEvent) => {
+    const rect = svg.getBoundingClientRect();
+    const px = (ev.clientX - rect.left) * (W / rect.width);
+    const xv = o.x.min + (px - m.l) / pw * (o.x.max - o.x.min);
+    let lo = 0, hi = o.xs.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (o.xs[mid] < xv) lo = mid; else hi = mid; }
+    const i = Math.abs(o.xs[lo] - xv) < Math.abs(o.xs[hi] - xv) ? lo : hi;
+    const L = (o.lines || []).find(l => l.ys[i] != null);
+    const yv = L ? L.ys[i] : o.bars ? o.bars.ys[i] : null;
+    const cx = sx(o.xs[i]);
+    cross.setAttribute("x1", String(cx)); cross.setAttribute("x2", String(cx)); cross.setAttribute("visibility", "visible");
+    if (yv != null) {
+      dot.setAttribute("cx", String(cx)); dot.setAttribute("cy", String(sy(yv))); dot.setAttribute("visibility", "visible");
+      dot.setAttribute("fill", L ? L.color : o.bars!.color);
+    } else dot.setAttribute("visibility", "hidden");
+    tip.innerHTML = o.tip(i); tip.style.display = "block";
+    const scale = rect.width / W, tw = tip.offsetWidth;
+    let left = cx * scale + 12; if (left + tw > rect.width) left = cx * scale - tw - 12;
+    tip.style.left = Math.max(0, left) + "px"; tip.style.top = (m.t * scale) + "px";
+  };
+  hit.addEventListener("pointermove", move as EventListener);
+  hit.addEventListener("pointerdown", move as EventListener);
+  hit.addEventListener("pointerleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); });
+}
+
+function dayTicks(xs: number[], every: number): [number, string][] {
+  const out: [number, string][] = [];
+  if (!xs.length) return out;
+  const d = new Date(xs[0]); d.setHours(0, 0, 0, 0);
+  for (let t = d.getTime(); t <= xs[xs.length - 1]; t += 86400000 * every) {
+    const k = new Date(t); out.push([t, `${k.getMonth() + 1}/${k.getDate()}`]);
+  }
+  return out;
+}
+
+/* ---------- 차트 그리기 ---------- */
+function renderCharts() {
+  const d = D!, v = V!;
+  const S1 = css("--s1");
+  const refs = [{ y: 180, label: "180 상한" }, { y: 70, label: "70 하한" }];
+
+  // AGP
+  const A = v.agp, ax = A.map(r => r[0]);
+  const hh = (m: number) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(Math.floor(m % 60)).padStart(2, "0");
+  chart("agp", {
+    label: "시간대별 혈당 분포", h: 280, xs: ax,
+    x: { min: 0, max: 1440, ticks: [0, 180, 360, 540, 720, 900, 1080, 1260, 1440].map(t => [t, hh(t % 1440 === 0 && t ? 1439.9 : t).replace("23:59", "24:00")]) },
+    y: { min: 40, max: Math.max(250, Math.ceil(Math.max(...A.map(r => r[5])) / 50) * 50) },
+    areas: [{ lo: A.map(r => r[1]), hi: A.map(r => r[5]), color: S1, op: .12 },
+            { lo: A.map(r => r[2]), hi: A.map(r => r[4]), color: S1, op: .28 }],
+    lines: [{ ys: A.map(r => r[3]), color: S1 }],
+    refs,
+    tip: i => `${hh(A[i][0] - 7.5)}–${hh(A[i][0] + 7.5)}<br>중앙값 <b>${A[i][3]}</b> mg/dL<br>25–75%: ${A[i][2]}–${A[i][4]}<br>5–95%: ${A[i][1]}–${A[i][5]}`,
+  });
+
+  // 전체 기록
+  const T = (d.trace as [string, number, number][]).filter(r => r[0] >= v.from && r[0] <= v.to), tx = T.map(r => tms(r[0]));
+  const span = (tx[tx.length - 1] - tx[0]) / 86400000;
+  chart("trace", {
+    label: "혈당 기록", h: 260, xs: tx,
+    x: { min: tx[0], max: tx[tx.length - 1], ticks: dayTicks(tx, span > 20 ? 7 : 1) },
+    y: { min: 40, max: Math.max(250, Math.ceil(Math.max(...T.map(r => r[1])) / 50) * 50) },
+    lines: [{ ys: T.map(r => r[2] ? null : r[1]), color: S1, gap: 30 * 60000 },
+            { ys: T.map(r => r[2] ? r[1] : null), color: css("--ink2"), gap: 30 * 60000 }],
+    refs,
+    tip: i => `${T[i][0].replace("T", " ")}<br><b>${T[i][1]}</b> mg/dL${T[i][2] ? "<br>센서 교체 직후 · 통계에서 제외" : ""}`,
+  });
+
+  // 아침 기준 시각 혈당
+  const MG = v.morning;
+  if (!MG.length) $("morning").innerHTML = "";
+  else {
+    const xs = MG.map(r => tms(r.date + "T00:00")), ys = MG.map(r => r.value);
+    const a0 = tms(v.from.slice(0, 10) + "T00:00"), a1 = tms(v.to.slice(0, 10) + "T00:00");
+    const sp = (a1 - a0) / 86400000;
+    chart("morning", {
+      label: `${d.morningLabel} 혈당`, h: 220, xs,
+      x: { min: a0 - 43200000, max: a1 + 43200000, ticks: dayTicks([a0, a1], sp > 20 ? 7 : sp > 8 ? 2 : 1) },
+      y: { min: 40, max: Math.max(200, Math.ceil(Math.max(...ys) / 50) * 50) },
+      lines: [{ ys, color: S1, gap: 1.5 * 86400000, dots: true }],
+      refs,
+      tip: i => `${MG[i].date} ${MG[i].time}<br><b>${MG[i].value}</b> mg/dL`,
+    });
+  }
+
+  // Apple 건강: 센서 부착 이후 + 선택한 보기 구간
+  const lastH = d.health.steps.length ? d.health.steps[d.health.steps.length - 1][0] : v.to.slice(0, 10);
+  const from = v.from.slice(0, 10) > d.healthFrom ? v.from.slice(0, 10) : d.healthFrom;
+  const to = v.to.slice(0, 10) < lastH ? v.to.slice(0, 10) : lastH;
+  const pick = (arr: [string, number][]) => arr.filter(r => r[0] >= from && r[0] <= to);
+  const x0 = tms(from + "T00:00"), x1 = tms(to + "T00:00");
+  const span2 = (x1 - x0) / 86400000, every = span2 > 20 ? 7 : span2 > 8 ? 2 : 1;
+  const ticks = dayTicks([x0, x1], every);
+  $("healthNote").textContent = d.hasHealth
+    ? `센서 부착 이후의 Apple 건강 데이터만 씁니다. 표시 구간: ${from} ~ ${to}.`
+    : "Apple 건강 데이터가 없습니다. \"새 파일 불러오기\"로 HealthExport JSON 파일을 불러오세요.";
+  const avgText = (arr: [string, number][], unit: string, digits: number) => arr.length
+    ? `평균 ${(arr.reduce((s, r) => s + r[1], 0) / arr.length).toLocaleString("ko-KR", { maximumFractionDigits: digits })} ${unit} · ${arr.length}일 기록` : "기록 없음";
+
+  for (const [id, arr, unit, name] of [["steps", pick(d.health.steps), "걸음", "걸음 수"], ["exer", pick(d.health.exercise), "분", "운동 시간"]] as const) {
+    $(id === "steps" ? "stepsAvg" : "exerAvg").textContent = avgText(arr, unit, 0);
+    if (!arr.length) { $(id).textContent = ""; continue; }
+    const xs = arr.map(r => tms(r[0] + "T00:00"));
+    chart(id, {
+      label: name, h: 200, xs,
+      x: { min: x0 - 43200000, max: x1 + 43200000, ticks },
+      y: { min: 0, max: Math.max(...arr.map(r => r[1])) * 1.08 || 1 },
+      bars: { ys: arr.map(r => r[1]), color: S1 },
+      tip: i => `${arr[i][0]}<br><b>${fmt(arr[i][1])}</b> ${unit}`,
+    });
+  }
+
+  for (const [id, arr, unit] of [["vo2", pick(d.health.vo2), "mL/kg/min"], ["whr", pick(d.health.walkHr), "bpm"]] as const) {
+    $(id + "Avg").textContent = avgText(arr, unit, 1);
+    if (!arr.length) { $(id).textContent = ""; continue; }
+    const xs = arr.map(r => tms(r[0] + "T00:00")), ys = arr.map(r => r[1]);
+    const lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo) * .2 || 2;
+    chart(id, {
+      label: id, h: 200, xs,
+      x: { min: x0 - 43200000, max: x1 + 43200000, ticks },
+      y: { min: Math.floor(lo - pad), max: Math.ceil(hi + pad) },
+      lines: [{ ys, color: S1, gap: 3 * 86400000, dots: arr.length <= 40 }],
+      tip: i => `${arr[i][0]}<br><b>${arr[i][1]}</b> ${unit}`,
+    });
+  }
+}
+function renderAll() { renderSelector(); renderView(); renderCharts(); }
