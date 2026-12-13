@@ -29,8 +29,8 @@ const MORNING_LABEL = `오전 ${Math.floor(MORNING_MINUTE / 60)}시` + (MORNING_
 export interface Reading { t: number; g: number; tid: string; tx: number | null }
 /** Apple 건강 데이터. series는 지표별 [날짜, 값] 목록이다. exportDay는 내보낸 날(한국 시각)이다. */
 export interface HealthData { series: Record<string, [string, number][]>; exportDay: string | null }
-interface Flagged { t: number; g: number; excluded: boolean; sensor: number }
-interface Sensor { no: number; start: number; first: number; end: number; startKnown: boolean }
+export interface Flagged { t: number; g: number; excluded: boolean; sensor: number }
+export interface Sensor { no: number; start: number; first: number; end: number; startKnown: boolean }
 interface Bands { vlow: number; low: number; in: number; high: number; vhigh: number }
 interface DailyRow {
   date: string; n: number; excluded: number; mean: number; tir: number; tbr: number;
@@ -119,7 +119,7 @@ export function parseClarity(text: string): Reading[] {
  * 트랜스미터 시간이 없으면 첫 측정 시각을 시작으로 본다.
  * 단, 내보내기의 첫 센서는 그 경우 시작 시각을 알 수 없으므로 제외 구간을 두지 않는다.
  */
-function splitSensors(rows: Reading[]): { flagged: Flagged[]; sensors: Sensor[] } {
+export function splitSensors(rows: Reading[]): { flagged: Flagged[]; sensors: Sensor[] } {
   const sensors: Sensor[] = [];
   rows.forEach((r, i) => {
     if (i === 0 || r.tid !== rows[i - 1].tid) {

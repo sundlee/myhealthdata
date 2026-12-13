@@ -12,7 +12,7 @@ import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from "
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import module from "node:module";
-import { parseClarity, parseHealth, buildPayload } from "./process.ts";
+import { parseClarity, parseHealth, buildPayload } from "./lib/core/process.ts";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const DATA = join(ROOT, "data");
@@ -27,7 +27,7 @@ process.emitWarning = ((w: string | Error, ...rest: unknown[]) => {
 
 /** process.ts -> 브라우저에서 실행할 수 있는 JavaScript (전역 객체 Core) */
 function coreScript(): string {
-  const ts = readFileSync(join(ROOT, "process.ts"), "utf8");
+  const ts = readFileSync(join(ROOT, "lib", "core", "process.ts"), "utf8");
   const js = module.stripTypeScriptTypes(ts).replace(/^export\s+/gm, "");
   return `(() => {\n${js}\nreturn { parseClarity, parseHealth, buildPayload };\n})()`;
 }

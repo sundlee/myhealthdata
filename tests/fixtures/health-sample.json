@@ -1,0 +1,41 @@
+{
+  "export_date": "2026-11-05T09:00:00+09:00",
+  "metrics": [
+    {
+      "id": "HKQuantityTypeIdentifierStepCount",
+      "data_points": [
+        {
+          "timestamp": "2026-11-01 12:00:00 +0900",
+          "value": 8000
+        }
+      ]
+    },
+    {
+      "id": "HKQuantityTypeIdentifierAppleExerciseTime",
+      "data_points": [
+        {
+          "timestamp": "2026-11-01 12:00:00 +0900",
+          "value": 30
+        }
+      ]
+    },
+    {
+      "id": "HKQuantityTypeIdentifierVO2Max",
+      "data_points": [
+        {
+          "timestamp": "2026-11-01 12:00:00 +0900",
+          "value": 38.5
+        }
+      ]
+    },
+    {
+      "id": "HKQuantityTypeIdentifierWalkingHeartRateAverage",
+      "data_points": [
+        {
+          "timestamp": "2026-11-01 12:00:00 +0900",
+          "value": 92
+        }
+      ]
+    }
+  ]
+}
