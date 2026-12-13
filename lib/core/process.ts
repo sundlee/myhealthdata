@@ -67,7 +67,7 @@ const pad = (n: number): string => String(n).padStart(2, "0");
 const ymd = (t: number): string => new Date(t).toISOString().slice(0, 10);
 /** UTC 기준 밀리초 -> "YYYY-MM-DDTHH:MM" */
 const ymdhm = (t: number): string => new Date(t).toISOString().slice(0, 16);
-const md = (t: number): string => { const d = new Date(t); return `${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}`; };
+export const md = (t: number): string => { const d = new Date(t); return `${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}`; };
 /** 시간대가 없는 "YYYY-MM-DDTHH:MM:SS"를 UTC로 간주해 읽는다. */
 const parseNaive = (s: string): number => Date.parse(s + "Z");
 

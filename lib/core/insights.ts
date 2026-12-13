@@ -1,4 +1,4 @@
-import type { Flagged } from "./process";
+import { md, type Flagged, type Sensor } from "./process";
 import type { MealIn } from "./types";
 
 export const HIGH_RISE = 30;
@@ -98,4 +98,18 @@ export function rankFoods(meals: MealIn[], rises: MealRise[]): RankResult {
   const high = foods.filter((f) => f.avgRise >= HIGH_RISE).sort((a, b) => b.avgRise - a.avgRise || tie(a, b));
   const low = foods.filter((f) => f.avgRise < HIGH_RISE).sort((a, b) => a.avgRise - b.avgRise || tie(a, b));
   return { high, low, used, excluded, pending };
+}
+
+export type PeriodOption = { key: string; label: string; from: number; to: number };
+
+/** 기간 선택지: 최근 90일 + 센서별(통계에 포함된 값이 없는 센서는 뺀다) */
+export function periodOptions(sensors: Sensor[], rows: Flagged[]): PeriodOption[] {
+  const out: PeriodOption[] = [
+    { key: "all", label: "최근 90일", from: rows.length ? rows[0].t : 0, to: rows.length ? rows[rows.length - 1].t : 0 },
+  ];
+  for (const s of sensors) {
+    if (!rows.some((r) => r.sensor === s.no && !r.excluded)) continue;
+    out.push({ key: `s${s.no}`, label: `센서 ${s.no} · ${md(s.start)} ~ ${md(s.end)}`, from: s.start, to: s.end });
+  }
+  return out;
 }
