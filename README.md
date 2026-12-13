@@ -1,28 +1,52 @@
 # 내 건강 정보
 
-덱스콤 G7 연속 혈당측정기(CGM)의 기록과 Apple 건강(HealthKit) 기록을 한 페이지에서 보여준다.
-페이지는 `health.html` 파일 하나다.
-서버가 필요 없다.
-데이터는 PC 밖으로 나가지 않는다.
+덱스콤 G7 연속 혈당측정기(CGM)의 기록, Apple 건강(HealthKit) 기록, 식사·약/영양제·체중 기록을 한곳에서 본다.
+Next.js(App Router, TypeScript)와 Supabase로 만든다.
+혈당과 식사의 연관성을 식후 2시간 혈당 상승폭으로 보여준다.
 
-## 배포
+## 화면
+
+| 주소 | 화면 | 내용 |
+| --- | --- | --- |
+| `/` | 대시보드 | Clarity CSV와 HealthExport JSON을 올린다. 혈당 차트에 식사 시각이 표시된다. 일별 요약에 체중 열이 있다. |
+| `/log` | 기록 | 식사, 약/영양제, 체중을 적는다. 시각은 분 단위다. 휴대폰에서 쓰기 쉽게 만들었다. |
+| `/insights` | 연관성 | 식후 2시간 혈당 상승폭 기준으로 음식 순위를 보여준다. 기간은 최근 90일 또는 덱스콤 G7 센서별이다. |
+
+최근 90일 기록만 불러온다.
+
+## 배포와 보호
 
 배포 주소: https://myhealthdata-beta.vercel.app
 
-- Vercel에 배포한다. 빌드 단계는 없다. 저장소의 `health.html`을 그대로 올린다.
-- `main` 브랜치에 푸시하면 Vercel이 production에 자동으로 다시 배포한다.
-- 기본 주소(`/`)는 `health.html`을 연다. 이 설정은 `vercel.json`에 있다.
-- Deployment Protection이 모든 배포에 켜져 있다. 사이트를 열려면 Vercel 계정으로 로그인해야 한다.
+- Vercel에 배포한다. `main` 브랜치에 푸시하면 production이 자동으로 다시 배포된다.
+- 보호가 두 겹이다.
+  1. Vercel Deployment Protection. 사이트를 열려면 Vercel 계정으로 로그인한다.
+  2. 앱 로그인. 이메일 매직 링크로 로그인한다.
+- 계정은 하나만 쓴다. 회원가입은 막혀 있다.
+- 모든 테이블에 행 수준 보안(RLS)이 켜져 있다. 로그인한 본인의 행만 읽고 쓴다.
 - `data/`와 `.env*` 파일은 업로드하지 않는다. 이 설정은 `.vercelignore`에 있다.
 
-## 페이지에 나오는 내용
+## Supabase에 저장하는 것
 
-- 혈당 요약: 평균, GMI, 변동계수(CV), 목표 범위 내 시간(TIR), 센서 착용률
-- 아침 혈당: 매일 05:30에 가장 가까운 측정값
-- 하루 혈당 패턴(AGP)
-- 혈당 기록
-- 일별 요약
-- 활동과 심폐 체력: 걸음 수, 걷기·달리기 거리, 운동 시간, 햇빛 노출 시간, 걷기 평균 심박수, VO2 max, 1분 심박수 회복
+파일은 브라우저에서 읽는다.
+파일 전체를 서버로 보내지 않는다.
+측정값만 내 계정으로 저장한다.
+
+| 테이블 | 내용 |
+| --- | --- |
+| `cgm_readings` | 혈당 측정 시각, 혈당 값, 송신기 번호 |
+| `health_daily` | Apple 건강의 날짜, 지표 이름, 값 |
+| `meals` | 식사와 약/영양제 기록. 먹은 시각, 종류, 메모 |
+| `meal_items` | 식사에 포함된 음식 이름과 양 |
+| `weights` | 체중 기록. 날짜, 시각, kg |
+| `day_notes` | 날짜별 메모 |
+| `uploads` | 업로드 기록. 종류, 업로드 시각, 행 수, 기간 |
+
+저장하지 않는 것은 다음과 같다.
+
+- 이름
+- 생년월일
+- 파일 이름
 
 ## 계산 규칙
 
@@ -31,51 +55,36 @@
 - CSV의 시각은 현지 시각으로 다룬다. PC의 시간대 설정은 결과에 영향을 주지 않는다.
 - 이름, 생년월일 같은 개인정보는 읽지 않는다. 시각과 혈당 값만 쓴다.
 
-## 사용 방법
-
-1. Dexcom Clarity에서 덱스콤 G7 혈당 기록을 CSV 파일로 내보낸다.
-2. Apple 건강 기록을 HealthExport JSON 파일로 내보낸다. 이 파일은 선택 사항이다.
-3. 배포 주소 또는 로컬의 `health.html`을 브라우저에서 연다.
-4. "새 파일 불러오기"를 누른다. 또는 파일을 첫 화면의 점선 영역에 끌어다 놓는다.
-5. CSV 파일과 JSON 파일을 함께 고른다.
-
-"새 파일 불러오기" 버튼에 마우스를 올리면 첨부할 파일을 알려주는 툴팁이 나온다.
-
-불러온 데이터는 브라우저의 IndexedDB에 저장된다.
-다음에 페이지를 열면 저장된 데이터가 다시 나온다.
-"데이터 삭제"를 누르면 저장된 데이터를 지운다.
-
-## 빌드 방법
+## 로컬 실행
 
 Node 22.18 이상이 필요하다.
-별도 패키지 설치는 필요 없다.
 
-```sh
-node build.ts
-```
+1. `npm i`를 실행한다.
+2. `.env.example`을 `.env.local`로 복사한다.
+3. `.env.local`에 `NEXT_PUBLIC_SUPABASE_URL`과 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`를 채운다.
+4. 스크립트를 쓸 때만 `SUPABASE_SERVICE_ROLE_KEY`도 채운다. 이 키는 웹앱에 넣지 않는다.
+5. `npx supabase db push`로 스키마를 만든다.
+6. `npm run dev`로 개발 서버를 켠다.
 
-1. `build.ts`가 `process.ts`에서 타입 정보를 지운다.
-2. 그 코드를 `template.html`에 넣어 `health.html`로 저장한다.
-3. `data/` 폴더에 파일이 있으면 같은 계산을 실행하고 결과를 콘솔에 출력한다. 이 출력은 점검용이다.
+## 지난 기록 옮기기
 
-`template.html`이나 `process.ts`를 바꾸면 `node build.ts`를 실행한다.
-그 다음 `health.html`도 함께 커밋한다. Vercel은 빌드하지 않고 커밋된 `health.html`을 배포한다.
+예전 기록 CSV를 Supabase로 옮긴다.
 
-## 파일 구성
+1. CSV 파일을 `data/legacy/`에 둔다. 이 폴더는 git에 올라가지 않는다.
+2. `node scripts/import-legacy.ts --dry-run`으로 먼저 확인한다.
+3. 문제가 없으면 `node scripts/import-legacy.ts`를 실행한다.
 
-| 파일 | 내용 |
-| --- | --- |
-| `process.ts` | CSV와 JSON을 읽고 통계를 계산한다. 브라우저와 Node에서 함께 쓴다. |
-| `template.html` | 페이지의 틀과 화면 코드 |
-| `build.ts` | `health.html`을 만드는 스크립트 |
-| `health.html` | 빌드 결과. 이 파일만 열면 된다. |
-| `vercel.json` | Vercel 설정. 기본 주소에서 `health.html`을 연다. |
-| `.vercelignore` | Vercel 업로드에서 뺄 파일 목록 |
-| `data/` | 개인 기록 파일을 두는 폴더. git과 Vercel에 올리지 않는다. |
+이 스크립트는 한 번만 실행한다.
+음식 이름을 합친 뒤에는 다시 실행하지 않는다.
+다시 실행하면 합친 이름이 원래대로 덮어써진다.
+
+## 테스트
+
+`npm test`를 실행한다.
+RLS 통합 테스트는 환경 변수가 있을 때만 실행된다.
 
 ## 개인정보
 
-- `health.html`에는 건강 데이터가 들어가지 않는다.
-- `data/` 폴더는 `.gitignore`와 `.vercelignore`에 들어 있다.
-- 불러온 데이터는 각 사용자의 브라우저 안에만 저장된다. 서버로 보내지 않는다.
 - 기록 파일을 저장소에 커밋하지 않는다.
+- `data/` 폴더는 `.gitignore`와 `.vercelignore`에 들어 있다.
+- 키와 `.env*` 파일을 커밋하지 않는다.
