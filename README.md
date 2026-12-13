@@ -5,6 +5,10 @@ Dexcom Clarity 혈당 기록과 Apple 건강 기록을 한 페이지에서 보�
 서버가 필요 없다.
 데이터는 PC 밖으로 나가지 않는다.
 
+배포 주소: https://myhealthdata-beta.vercel.app
+
+`main` 브랜치에 푸시하면 Vercel이 자동으로 다시 배포한다.
+
 ## 페이지에 나오는 내용
 
 - 혈당 요약: 평균, GMI, 변동계수(CV), 목표 범위 내 시간(TIR), 센서 착용률
