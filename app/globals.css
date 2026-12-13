@@ -117,3 +117,32 @@ footer{margin-top:40px;color:var(--ink2);font-size:12px}
 .rank .rval{text-align:right;font-weight:600}
 .rank .rcnt{text-align:right;color:var(--ink2);font-size:12px}
 .rankcard h2{margin:0 0 4px;font-size:16px}
+
+/* 기록 화면 (휴대폰 우선: 누르는 곳은 높이 44px 이상) */
+.logscreen{max-width:560px;margin:0 auto;padding:12px 16px}
+.logscreen input,.logscreen .btn,.logscreen .filters button{min-height:44px;box-sizing:border-box}
+.logscreen .btn,.logscreen .filters button{display:inline-flex;align-items:center;justify-content:center}
+.logscreen input{font:inherit;font-size:16px;min-width:0;width:100%;background:var(--surface);color:var(--ink);
+  border:1px solid var(--border);border-radius:8px;padding:6px 10px}
+.logscreen .filters{margin-top:12px}
+.logscreen .filters button{flex:1}
+.datenav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;align-items:center}
+.datenav .btn{padding:0}
+.logform{display:flex;flex-direction:column;gap:10px}
+.lf{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink2);min-width:0}
+.lf-add{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:end}
+.lf-items,.daylist{list-style:none;margin:0;padding:0}
+.lf-items{display:flex;flex-direction:column;gap:6px}
+.lf-items li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,96px) 44px;gap:8px;align-items:center}
+.lf-items .nm{overflow-wrap:anywhere}
+.lf-sugg{display:flex;flex-wrap:wrap;gap:6px}
+.lf-err{color:var(--bad-ink);font-size:14px}
+.lf-actions{display:flex;gap:8px}
+.lf-actions .btn{flex:1}
+.daylist{padding:4px 16px}
+.daylist button{font:inherit;display:grid;grid-template-columns:48px 64px minmax(0,1fr);gap:8px;align-items:center;width:100%;
+  min-height:44px;background:none;border:0;border-bottom:1px solid var(--grid);color:var(--ink);text-align:left;cursor:pointer;padding:6px 0}
+.daylist li:last-child button{border-bottom:0}
+.daylist button[aria-current="true"]{font-weight:600}
+.daylist .k{color:var(--ink2);font-size:12px}
+.daylist .x{overflow-wrap:anywhere;font-size:14px}

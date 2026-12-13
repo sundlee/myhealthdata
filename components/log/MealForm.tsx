@@ -1,0 +1,132 @@
+"use client";
+
+import { useState } from "react";
+import { KST_MS } from "../../lib/db/convert";
+import { suggestNames, type MealDraft } from "../../lib/data/log";
+
+type Item = { name: string; amount: string | null };
+
+export interface MealFormProps {
+  kind: "meal" | "supplement";
+  save: (d: MealDraft, id?: string) => Promise<string>;
+  names: string[];
+  frequent: { name: string; amount: string | null }[];
+  /** 목록에서 고른 날짜(YYYY-MM-DD). 오늘이 아니면 시각 기본값을 그날 현재 시:분으로 한다. */
+  day?: string;
+  initial?: { id: string; draft: MealDraft };
+  onSaved?: () => void;
+  onDelete?: (id: string) => Promise<void>;
+}
+
+const toInput = (naive: number) => new Date(naive).toISOString().slice(0, 16);
+
+export function defaultTime(day?: string): string {
+  const now = toInput(Date.now() + KST_MS);
+  return day && day !== now.slice(0, 10) ? `${day}T${now.slice(11)}` : now;
+}
+
+export default function MealForm({ kind, save, names, frequent, day, initial, onSaved, onDelete }: MealFormProps) {
+  const [time, setTime] = useState(() => (initial ? toInput(initial.draft.eatenAt) : defaultTime(day)));
+  const [items, setItems] = useState<Item[]>(() => initial?.draft.items.map((i) => ({ ...i })) ?? []);
+  const [note, setNote] = useState(initial?.draft.note ?? "");
+  const [name, setName] = useState("");
+  const [amount, setAmount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const label = kind === "supplement" ? "약·영양제" : "식사";
+  const suggestions = suggestNames(names, name);
+
+  const addItem = (n: string, a: string | null) => {
+    const trimmed = n.trim();
+    if (!trimmed) return;
+    setItems((cur) => [...cur, { name: trimmed, amount: a?.trim() ? a.trim() : null }]);
+    setName(""); setAmount("");
+  };
+
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true); setError(null);
+    try {
+      await fn();
+      if (!initial) {
+        setItems([]); setNote(""); setName(""); setAmount(""); setTime(defaultTime(day));
+      }
+      onSaved?.();
+    } catch {
+      setError("저장하지 못했습니다. 다시 로그인한 뒤 저장 버튼을 누르세요.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = () => run(() => save({
+    eatenAt: Date.parse(time + ":00Z"), kind, note: note.trim() || null, items,
+  }, initial?.id));
+
+  return (
+    <div className="card logform">
+      <label className="lf">
+        <span>먹은 시각</span>
+        <input type="datetime-local" step={60} value={time} onChange={(e) => setTime(e.target.value)} />
+      </label>
+
+      <ul className="lf-items" aria-label={`${label} 항목`}>
+        {items.map((it, i) => (
+          <li key={i}>
+            <span className="nm">{it.name}</span>
+            <input aria-label={`${it.name} 양`} value={it.amount ?? ""} placeholder="양"
+              onChange={(e) => setItems((cur) => cur.map((x, j) => (j === i ? { ...x, amount: e.target.value || null } : x)))} />
+            <button type="button" className="btn" aria-label={`${it.name} 삭제`}
+              onClick={() => setItems((cur) => cur.filter((_, j) => j !== i))}>✕</button>
+          </li>
+        ))}
+      </ul>
+
+      <div className="lf-add">
+        <label className="lf">
+          <span>이름</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
+        </label>
+        <label className="lf">
+          <span>양</span>
+          <input value={amount} onChange={(e) => setAmount(e.target.value)} autoComplete="off" />
+        </label>
+        <button type="button" className="btn" disabled={!name.trim()} onClick={() => addItem(name, amount)}>추가</button>
+      </div>
+      {suggestions.length > 0 && (
+        <div className="lf-sugg" aria-label="추천 이름">
+          {suggestions.map((s) => (
+            <button key={s} type="button" className="btn" onClick={() => setName(s)}>{s}</button>
+          ))}
+        </div>
+      )}
+
+      {frequent.length > 0 && (
+        <>
+          <div className="sub">자주 먹은 것 · 누르면 추가</div>
+          <div className="lf-sugg">
+            {frequent.slice(0, 8).map((f) => (
+              <button key={f.name} type="button" className="btn" onClick={() => addItem(f.name, f.amount)}>{f.name}</button>
+            ))}
+          </div>
+        </>
+      )}
+
+      <label className="lf">
+        <span>메모</span>
+        <input value={note} onChange={(e) => setNote(e.target.value)} />
+      </label>
+
+      {error && <div role="alert" className="lf-err">{error}</div>}
+
+      <div className="lf-actions">
+        <button type="button" className="btn primary" disabled={items.length === 0 || busy} onClick={submit}>
+          {initial ? "수정 저장" : "저장"}
+        </button>
+        {initial && onDelete && (
+          <button type="button" className="btn danger" disabled={busy} onClick={() => run(() => onDelete(initial.id))}>삭제</button>
+        )}
+      </div>
+    </div>
+  );
+}

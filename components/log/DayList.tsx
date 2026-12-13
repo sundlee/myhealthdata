@@ -1,0 +1,26 @@
+"use client";
+
+import type { DayEntry } from "../../lib/data/log";
+
+const TYPE_LABEL = { meal: "식사", supplement: "약·영양제", weight: "체중" } as const;
+
+export default function DayList({ entries, selectedId, onSelect }: {
+  entries: DayEntry[];
+  selectedId?: string;
+  onSelect: (e: DayEntry) => void;
+}) {
+  if (entries.length === 0) return <div className="card sub">이 날의 기록이 없습니다.</div>;
+  return (
+    <ul className="card daylist">
+      {entries.map((e) => (
+        <li key={`${e.type}-${e.id}`}>
+          <button type="button" aria-current={e.id === selectedId ? "true" : undefined} onClick={() => onSelect(e)}>
+            <span className="t">{e.time || "--:--"}</span>
+            <span className="k">{TYPE_LABEL[e.type]}</span>
+            <span className="x">{e.text}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}

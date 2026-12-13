@@ -1,0 +1,96 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { KST_MS, kstDate } from "../../lib/db/convert";
+import {
+  deleteMeal, deleteWeight, frequentItems, listDay, loadItemHistory, saveMeal, saveWeight, type DayEntry,
+} from "../../lib/data/log";
+import { createBrowserSupabase } from "../../lib/supabase/client";
+import DayList from "./DayList";
+import MealForm from "./MealForm";
+import WeightForm from "./WeightForm";
+
+type Tab = "meal" | "supplement" | "weight";
+const TABS: { id: Tab; label: string }[] = [
+  { id: "meal", label: "식사" }, { id: "supplement", label: "약·영양제" }, { id: "weight", label: "체중" },
+];
+const DAY = 86_400_000;
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const shift = (date: string, days: number) => kstDate(Date.parse(`${date}T00:00:00Z`) + days * DAY);
+
+export default function LogScreen() {
+  const sb = useMemo(() => createBrowserSupabase(), []);
+  const [date, setDate] = useState(() => kstDate(Date.now() + KST_MS));
+  const [tab, setTab] = useState<Tab>("meal");
+  const [entries, setEntries] = useState<DayEntry[]>([]);
+  const [history, setHistory] = useState<{ names: string[]; frequent: { name: string; amount: string | null }[] }>({ names: [], frequent: [] });
+  const [editing, setEditing] = useState<DayEntry | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const msgTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const toast = useCallback((text: string) => {
+    setMsg(text);
+    clearTimeout(msgTimer.current);
+    msgTimer.current = setTimeout(() => setMsg(null), 4000);
+  }, []);
+  useEffect(() => () => clearTimeout(msgTimer.current), []);
+
+  const reload = useCallback(async () => {
+    try {
+      const now = Date.now() + KST_MS;
+      const [day, h] = await Promise.all([listDay(sb, date), loadItemHistory(sb, now)]);
+      setEntries(day);
+      setHistory({ names: h.names, frequent: frequentItems(h.recent, now) });
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(errText(e));
+    }
+  }, [sb, date]);
+  useEffect(() => { reload(); }, [reload]);
+
+  const done = () => { setEditing(null); toast("✓ 저장했습니다"); void reload(); };
+  const removed = () => { setEditing(null); toast("✓ 삭제했습니다"); void reload(); };
+  const saveM = useCallback((d: Parameters<typeof saveMeal>[1], id?: string) => saveMeal(sb, d, id), [sb]);
+  const saveW = useCallback((w: Parameters<typeof saveWeight>[1], id?: string) => saveWeight(sb, w, id), [sb]);
+
+  const pick = (e: DayEntry) => { setEditing(e); setTab(e.type); };
+  const changeTab = (t: Tab) => { setEditing(null); setTab(t); };
+  const changeDate = (d: string) => { setEditing(null); setDate(d); };
+
+  const edit = editing && editing.type === tab ? editing : null;
+
+  return (
+    <main className="logscreen">
+      <div className="datenav">
+        <button type="button" className="btn" aria-label="전날" onClick={() => changeDate(shift(date, -1))}>‹</button>
+        <input type="date" aria-label="날짜" value={date} onChange={(e) => e.target.value && changeDate(e.target.value)} />
+        <button type="button" className="btn" aria-label="다음날" onClick={() => changeDate(shift(date, 1))}>›</button>
+      </div>
+
+      <div className="filters" role="tablist">
+        {TABS.map((t) => (
+          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} aria-checked={tab === t.id}
+            onClick={() => changeTab(t.id)}>{t.label}</button>
+        ))}
+      </div>
+
+      {loadError && <div role="alert" className="lf-err">기록을 불러오지 못했습니다: {loadError}</div>}
+
+      {tab === "weight" ? (
+        <WeightForm key={edit?.id ?? `new-${date}`} save={saveW} day={date}
+          initial={edit?.weight ? { id: edit.id, weight: edit.weight } : undefined}
+          onSaved={done} onDelete={async (id) => { await deleteWeight(sb, id); removed(); }} />
+      ) : (
+        <MealForm key={`${tab}-${edit?.id ?? `new-${date}`}`} kind={tab} save={saveM} day={date}
+          names={history.names} frequent={history.frequent}
+          initial={edit?.meal ? { id: edit.id, draft: edit.meal } : undefined}
+          onSaved={done} onDelete={async (id) => { await deleteMeal(sb, id); removed(); }} />
+      )}
+
+      <DayList entries={entries} selectedId={edit?.id} onSelect={pick} />
+
+      <div id="msg" role="status" aria-live="polite" style={{ display: msg ? "block" : "none" }}>{msg}</div>
+    </main>
+  );
+}
