@@ -1,0 +1,160 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { normalizeName } from "../core/insights";
+import type { WeightIn } from "../core/types";
+import { fromTimestamptz, toTimestamptz } from "../db/convert";
+
+const DAY = 86_400_000;
+const PAGE = 1000;
+
+export interface MealDraft {
+  eatenAt: number;
+  kind: "meal" | "supplement";
+  note: string | null;
+  items: { name: string; amount: string | null }[];
+}
+
+export interface DayEntry {
+  type: "meal" | "supplement" | "weight";
+  id: string;
+  time: string;
+  text: string;
+  meal?: MealDraft;
+  weight?: WeightIn;
+}
+
+function check<T>({ data, error }: { data: T; error: { message: string } | null }): T {
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+const byKo = (a: string, b: string) => a.localeCompare(b, "ko");
+
+export async function saveMeal(sb: SupabaseClient, d: MealDraft, id?: string): Promise<string> {
+  const items = d.items
+    .map((it) => ({ name: normalizeName(it.name), amount: it.amount }))
+    .filter((it) => it.name !== "");
+  if (items.length === 0) throw new Error("항목이 없습니다");
+
+  let mealId: string;
+  if (id) {
+    check(await sb.from("meals").update({
+      eaten_at: toTimestamptz(d.eatenAt), kind: d.kind, note: d.note, updated_at: new Date().toISOString(),
+    }).eq("id", id));
+    check(await sb.from("meal_items").delete().eq("meal_id", id));
+    mealId = id;
+  } else {
+    const row = check(await sb.from("meals").insert({
+      eaten_at: toTimestamptz(d.eatenAt), kind: d.kind, time_precise: true, unknown: false, note: d.note,
+    }).select("id").single()) as { id: string };
+    mealId = row.id;
+  }
+  check(await sb.from("meal_items").insert(
+    items.map((it, position) => ({ meal_id: mealId, position, name: it.name, amount: it.amount }))));
+  return mealId;
+}
+
+export async function deleteMeal(sb: SupabaseClient, id: string): Promise<void> {
+  check(await sb.from("meals").delete().eq("id", id));
+}
+
+export async function saveWeight(sb: SupabaseClient, w: WeightIn, id?: string): Promise<string> {
+  const row = { measured_on: w.date, measured_time: w.time, kg: w.kg };
+  if (id) {
+    check(await sb.from("weights").update(row).eq("id", id));
+    return id;
+  }
+  const inserted = check(await sb.from("weights").insert(row).select("id").single()) as { id: string };
+  return inserted.id;
+}
+
+export async function deleteWeight(sb: SupabaseClient, id: string): Promise<void> {
+  check(await sb.from("weights").delete().eq("id", id));
+}
+
+function hhmm(naive: number): string {
+  return new Date(naive).toISOString().slice(11, 16);
+}
+
+export async function listDay(sb: SupabaseClient, date: string): Promise<DayEntry[]> {
+  const startNaive = Date.parse(`${date}T00:00:00Z`);
+  const [meals, weights] = await Promise.all([
+    sb.from("meals").select("id, eaten_at, kind, note, meal_items(position, name, amount)")
+      .gte("eaten_at", toTimestamptz(startNaive)).lt("eaten_at", toTimestamptz(startNaive + DAY))
+      .order("eaten_at").order("position", { referencedTable: "meal_items" }),
+    sb.from("weights").select("id, measured_on, measured_time, kg").eq("measured_on", date),
+  ]);
+  const out: DayEntry[] = [];
+  for (const m of (check(meals) ?? []) as any[]) {
+    const items = ((m.meal_items ?? []) as { position: number; name: string; amount: string | null }[])
+      .slice().sort((a, b) => a.position - b.position).map(({ name, amount }) => ({ name, amount }));
+    const eatenAt = fromTimestamptz(m.eaten_at);
+    out.push({
+      type: m.kind, id: m.id, time: hhmm(eatenAt),
+      text: items.map((it) => (it.amount ? `${it.name} ${it.amount}` : it.name)).join(", "),
+      meal: { eatenAt, kind: m.kind, note: m.note, items },
+    });
+  }
+  for (const w of (check(weights) ?? []) as any[]) {
+    const time = w.measured_time ? String(w.measured_time).slice(0, 5) : null;
+    const kg = Number(w.kg);
+    out.push({ type: "weight", id: w.id, time: time ?? "", text: `체중 ${kg.toFixed(1)}kg`, weight: { date: w.measured_on, time, kg } });
+  }
+  return out.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+}
+
+/** 앞부분 일치 먼저, 그다음 부분 일치. 각각 가나다순. */
+export function suggestNames(all: string[], q: string, limit = 8): string[] {
+  const needle = normalizeName(q).toLowerCase();
+  if (needle === "") return [];
+  const starts: string[] = [], contains: string[] = [];
+  for (const n of all) {
+    const l = n.toLowerCase();
+    if (l.startsWith(needle)) starts.push(n);
+    else if (l.includes(needle)) contains.push(n);
+  }
+  return [...starts.sort(byKo), ...contains.sort(byKo)].slice(0, limit);
+}
+
+/** 최근 30일 안의 항목을 횟수 내림차순(동점은 최근 것 먼저)으로. amount는 그 이름의 가장 최근 양. */
+export function frequentItems(
+  items: { name: string; amount: string | null; eatenAt: number }[], now: number, limit = 8,
+): { name: string; amount: string | null }[] {
+  const acc = new Map<string, { count: number; last: number; amount: string | null }>();
+  for (const it of items) {
+    if (it.eatenAt < now - 30 * DAY || it.eatenAt > now) continue;
+    const a = acc.get(it.name);
+    if (!a) acc.set(it.name, { count: 1, last: it.eatenAt, amount: it.amount });
+    else {
+      a.count++;
+      if (it.eatenAt > a.last) { a.last = it.eatenAt; a.amount = it.amount; }
+    }
+  }
+  return [...acc.entries()]
+    .sort((x, y) => y[1].count - x[1].count || y[1].last - x[1].last)
+    .slice(0, limit)
+    .map(([name, a]) => ({ name, amount: a.amount }));
+}
+
+async function paged<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {
+  const all: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const rows = (check(await page(from, from + PAGE - 1)) ?? []) as T[];
+    all.push(...rows);
+    if (rows.length < PAGE) return all;
+  }
+}
+
+export async function loadItemHistory(sb: SupabaseClient, nowNaive: number): Promise<{
+  names: string[];
+  recent: { name: string; amount: string | null; eatenAt: number }[];
+}> {
+  const nameRows = await paged<{ name: string }>((a, b) => sb.from("meal_items").select("name").order("id").range(a, b));
+  const names = [...new Set(nameRows.map((r) => r.name))].sort(byKo);
+
+  const since = toTimestamptz(nowNaive - 30 * DAY);
+  const mealRows = await paged<{ eaten_at: string; meal_items: { name: string; amount: string | null }[] | null }>(
+    (a, b) => sb.from("meals").select("id, eaten_at, meal_items(name, amount)").gte("eaten_at", since).order("eaten_at").order("id").range(a, b));
+  const recent = mealRows.flatMap((m) =>
+    (m.meal_items ?? []).map((it) => ({ name: it.name, amount: it.amount, eatenAt: fromTimestamptz(m.eaten_at) })));
+  return { names, recent };
+}

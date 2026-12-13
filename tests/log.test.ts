@@ -1,0 +1,165 @@
+import { beforeEach, expect, test } from "vitest";
+import { deleteMeal, frequentItems, listDay, loadItemHistory, saveMeal, saveWeight, suggestNames } from "../lib/data/log";
+import { toTimestamptz } from "../lib/db/convert";
+
+type Row = Record<string, any>;
+let db: Record<string, Row[]>;
+let ins: Record<string, Row[]>;
+let ups: { table: string; row: Row; id: any }[];
+let dels: { table: string; col: string; v: any }[];
+let ranges: { table: string; from: number; to: number }[];
+let seq: number;
+
+/** 메모리 표로 흉내 낸 Supabase 클라이언트. */
+function fakeSb(): any {
+  return {
+    from(table: string) {
+      const filters: ((r: Row) => boolean)[] = [];
+      let mode: "select" | "insert" | "update" | "delete" = "select";
+      let payload: any;
+      let sorts: { col: string; asc: boolean }[] = [];
+      let lim: [number, number] | null = null;
+      let single = false;
+      const q: any = {
+        select: () => q,
+        insert: (p: any) => { mode = "insert"; payload = p; return q; },
+        update: (p: any) => { mode = "update"; payload = p; return q; },
+        delete: () => { mode = "delete"; return q; },
+        single: () => { single = true; return q; },
+        eq: (c: string, v: any) => { filters.push(r => r[c] === v); return q; },
+        gte: (c: string, v: any) => { filters.push(r => r[c] >= v); return q; },
+        lt: (c: string, v: any) => { filters.push(r => r[c] < v); return q; },
+        order: (col: string, o?: { ascending?: boolean; referencedTable?: string }) => {
+          if (!o?.referencedTable) sorts.push({ col, asc: o?.ascending !== false });
+          return q;
+        },
+        range: (a: number, b: number) => { ranges.push({ table, from: a, to: b }); lim = [a, b]; return q; },
+        then(res: (v: any) => any, rej?: (e: any) => any) {
+          let data: any;
+          if (mode === "insert") {
+            const list = Array.isArray(payload) ? payload : [payload];
+            (ins[table] ??= []).push(...list);
+            data = list.map(() => ({ id: `id${++seq}` }));
+            if (single) data = data[0];
+          } else if (mode === "update") {
+            const row = (db[table] ?? []).find(r => filters.every(f => f(r)));
+            ups.push({ table, row: payload, id: row?.id });
+            data = null;
+          } else if (mode === "delete") {
+            const f = filters.length;
+            dels.push({ table, col: "?", v: f });
+            data = null;
+          } else {
+            let rows = (db[table] ?? []).filter(r => filters.every(f => f(r)));
+            for (const { col, asc } of sorts.slice().reverse()) {
+              rows = rows.slice().sort((x, y) => (x[col] < y[col] ? -1 : x[col] > y[col] ? 1 : 0) * (asc ? 1 : -1));
+            }
+            if (lim) rows = rows.slice(lim[0], lim[1] + 1);
+            data = rows.slice(0, 1000);
+          }
+          return Promise.resolve({ data, error: null }).then(res, rej);
+        },
+      };
+      return q;
+    },
+  };
+}
+
+const DAY = 86_400_000;
+beforeEach(() => {
+  db = { meals: [], meal_items: [], weights: [] }; ins = {}; ups = []; dels = []; ranges = []; seq = 0;
+});
+
+test("추천: 앞부분 일치가 먼저", () => {
+  expect(suggestNames(["따뜻한 아메리카노", "아메리카노", "아보카도", "두유"], "아")).toEqual(["아메리카노", "아보카도", "따뜻한 아메리카노"]);
+});
+
+test("자주 먹은 것: 30일 안, 횟수순, 마지막 양", () => {
+  const now = Date.parse("2026-12-13T12:00:00Z");
+  const items = [
+    { name: "두유", amount: "1개", eatenAt: now - 1 * DAY }, { name: "두유", amount: "1/2", eatenAt: now - 2 * DAY },
+    { name: "오이", amount: "1개", eatenAt: now - 3 * DAY },
+    { name: "피자", amount: "1조각", eatenAt: now - 40 * DAY }, { name: "피자", amount: "1조각", eatenAt: now - 41 * DAY },
+  ];
+  expect(frequentItems(items, now)).toEqual([{ name: "두유", amount: "1개" }, { name: "오이", amount: "1개" }]);
+});
+
+test("항목 없는 식사는 저장하지 않는다", async () => {
+  await expect(saveMeal(fakeSb(), { eatenAt: 0, kind: "meal", note: null, items: [] })).rejects.toThrow("항목이 없습니다");
+});
+
+test("저장할 때 eaten_at은 timestamptz, 이름은 정리", async () => {
+  const id = await saveMeal(fakeSb(), { eatenAt: Date.parse("2026-12-13T11:42:00Z"), kind: "meal", note: null, items: [{ name: " 두유  ", amount: "1개" }, { name: "오이", amount: null }] });
+  expect(ins.meals[0].eaten_at).toBe("2026-12-13T02:42:00.000Z");
+  expect(ins.meals[0].time_precise).toBe(true);
+  expect(ins.meals[0].unknown).toBe(false);
+  expect(ins.meals[0]).not.toHaveProperty("user_id");
+  expect(ins.meal_items[0]).toMatchObject({ meal_id: id, name: "두유", amount: "1개", position: 0 });
+  expect(ins.meal_items[1]).toMatchObject({ name: "오이", position: 1 });
+});
+
+test("수정: 식사 행 갱신, 항목 삭제 후 다시 입력", async () => {
+  db.meals.push({ id: "m1" });
+  const id = await saveMeal(fakeSb(), { eatenAt: Date.parse("2026-12-13T11:42:00Z"), kind: "supplement", note: "메모", items: [{ name: "비타민", amount: null }] }, "m1");
+  expect(id).toBe("m1");
+  expect(ups[0].table).toBe("meals");
+  expect(ups[0].row).toMatchObject({ eaten_at: "2026-12-13T02:42:00.000Z", kind: "supplement", note: "메모" });
+  expect(typeof ups[0].row.updated_at).toBe("string");
+  expect(dels.map(d => d.table)).toEqual(["meal_items"]);
+  expect(ins.meals).toBeUndefined();
+  expect(ins.meal_items[0]).toMatchObject({ meal_id: "m1", name: "비타민", position: 0 });
+});
+
+test("체중 저장: 시각 있음/없음, 수정", async () => {
+  db.weights.push({ id: "w1" });
+  await saveWeight(fakeSb(), { date: "2026-12-13", time: "07:10", kg: 88.2 });
+  await saveWeight(fakeSb(), { date: "2026-12-13", time: null, kg: 88 }, "w1");
+  expect(ins.weights[0]).toEqual({ measured_on: "2026-12-13", measured_time: "07:10", kg: 88.2 });
+  expect(ups[0]).toMatchObject({ table: "weights", id: "w1", row: { measured_on: "2026-12-13", measured_time: null, kg: 88 } });
+});
+
+test("식사 삭제는 meals 행을 지운다", async () => {
+  await deleteMeal(fakeSb(), "m1");
+  expect(dels[0].table).toBe("meals");
+});
+
+test("하루 목록: 시각순, 시각 없는 체중이 먼저, 전체 기록 포함", async () => {
+  const t = (s: string) => toTimestamptz(Date.parse(s));
+  db.meals.push(
+    { id: "m2", eaten_at: t("2026-12-13T19:00:00Z"), kind: "meal", note: null, meal_items: [{ position: 1, name: "두유", amount: null }, { position: 0, name: "샐러드", amount: "1그릇" }] },
+    { id: "m1", eaten_at: t("2026-12-13T08:05:00Z"), kind: "supplement", note: "n", meal_items: [{ position: 0, name: "비타민", amount: null }] },
+    { id: "mx", eaten_at: t("2026-12-14T00:00:00Z"), kind: "meal", note: null, meal_items: [] },
+    { id: "my", eaten_at: t("2026-12-12T23:59:00Z"), kind: "meal", note: null, meal_items: [] },
+  );
+  db.weights.push(
+    { id: "w1", measured_on: "2026-12-13", measured_time: "07:10:00", kg: 88 },
+    { id: "w0", measured_on: "2026-12-13", measured_time: null, kg: 89.44 },
+    { id: "wx", measured_on: "2026-12-12", measured_time: null, kg: 90 },
+  );
+  const res = await listDay(fakeSb(), "2026-12-13");
+  expect(res.map(e => [e.type, e.id, e.time, e.text])).toEqual([
+    ["weight", "w0", "", "체중 89.4kg"],
+    ["weight", "w1", "07:10", "체중 88.0kg"],
+    ["supplement", "m1", "08:05", "비타민"],
+    ["meal", "m2", "19:00", "샐러드 1그릇, 두유"],
+  ]);
+  expect(res[1].weight).toEqual({ date: "2026-12-13", time: "07:10", kg: 88 });
+  expect(res[3].meal).toEqual({ eatenAt: Date.parse("2026-12-13T19:00:00Z"), kind: "meal", note: null, items: [{ name: "샐러드", amount: "1그릇" }, { name: "두유", amount: null }] });
+});
+
+test("항목 이력: 이름 2500행을 1000행씩 나눠 읽고, 최근 30일만 recent", async () => {
+  const now = Date.parse("2026-12-13T12:00:00Z");
+  for (let i = 0; i < 2500; i++) db.meal_items.push({ id: String(i).padStart(5, "0"), name: i % 2 ? "두유" : `음식${i % 50}` });
+  db.meals.push(
+    { id: "a", eaten_at: toTimestamptz(now - 1 * DAY), meal_items: [{ name: "두유", amount: "1개" }, { name: "오이", amount: null }] },
+    { id: "b", eaten_at: toTimestamptz(now - 31 * DAY), meal_items: [{ name: "피자", amount: "1조각" }] },
+  );
+  const res = await loadItemHistory(fakeSb(), now);
+  expect(ranges.filter(r => r.table === "meal_items").map(r => [r.from, r.to])).toEqual([[0, 999], [1000, 1999], [2000, 2999]]);
+  expect(res.names.length).toBe(26);
+  expect(res.names).toEqual([...res.names].sort((a, b) => a.localeCompare(b, "ko")));
+  expect(res.recent).toEqual([
+    { name: "두유", amount: "1개", eatenAt: now - 1 * DAY },
+    { name: "오이", amount: null, eatenAt: now - 1 * DAY },
+  ]);
+});
