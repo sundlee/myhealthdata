@@ -31,12 +31,13 @@ Next.js(App Router, TypeScript)와 Supabase로 만든다.
 1. 데이터베이스를 만든다.
    1. `npx supabase login`
    2. `npx supabase link --project-ref <프로젝트 id>`
-   3. `npx supabase db push`
-2. Authentication → URL Configuration을 설정한다.
+   3. `npx supabase db push --remote`
+   4. `--remote`는 실행 전에 확인을 묻는다. 내용을 보고 승인한다.
+2. Authentication → URL Configuration을 설정한다. 로그인 요청의 `emailRedirectTo`가 허용 목록에 있어야 하므로 이 설정은 필수다.
    - Site URL: 배포 주소(production URL)
    - Redirect URLs: `https://myhealthdata-beta.vercel.app/auth/confirm`, `http://localhost:3000/auth/confirm`
-3. Authentication → Email Templates → "Magic Link"의 링크를 다음으로 바꾼다.
-   `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email`
+3. Magic Link 메일 템플릿은 바꾸지 않는다. 기본 템플릿을 쓴다.
+   로그인 링크는 요청한 브라우저와 같은 브라우저에서 열어야 한다.
 4. Authentication → Users → Add user로 사용자 한 명을 만든다. 이메일은 `<내 이메일>`로 넣는다.
 5. 사용자를 만든 뒤 "Allow new users to sign up"을 끈다.
 6. `.env.local`에 `NEXT_PUBLIC_SUPABASE_URL`과 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`를 넣는다.
