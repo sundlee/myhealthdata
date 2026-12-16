@@ -5,6 +5,7 @@ import { formatRise, mealRises, periodOptions, rankFoods, type ExcludeReason, ty
 import { splitSensors } from "../../lib/core/process";
 import { loadWindow, type Loaded } from "../../lib/data/load";
 import { KST_MS } from "../../lib/db/convert";
+import { isSignedOutError, withAuth } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
 
 const REASONS: [ExcludeReason, string][] = [
@@ -37,7 +38,8 @@ export default function InsightsScreen() {
   const [key, setKey] = useState("all");
 
   useEffect(() => {
-    loadWindow(sb, Date.now() + KST_MS).then(setLoaded, (e) => setError(errText(e)));
+    withAuth(sb, () => loadWindow(sb, Date.now() + KST_MS))
+      .then(setLoaded, (e) => { if (!isSignedOutError(e)) setError(errText(e)); });
   }, [sb]);
 
   const calc = useMemo(() => {

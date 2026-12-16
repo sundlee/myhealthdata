@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { KST_MS } from "../../lib/db/convert";
+import { isSignedOutError } from "../../lib/supabase/auth-guard";
 import type { WeightIn } from "../../lib/core/types";
 
 export interface WeightFormProps {
@@ -50,6 +51,7 @@ export default function WeightForm({ save, day, initial, onSaved, onDelete }: We
       if (!initial) { touched.current = false; setKg(""); setTime(nowIso().slice(11, 16)); }
       onSaved?.();
     } catch (e) {
+      if (isSignedOutError(e)) return;
       console.error(e);
       setError("저장하지 못했습니다. 다시 로그인한 뒤 저장 버튼을 누르세요.");
     } finally {
@@ -64,6 +66,7 @@ export default function WeightForm({ save, day, initial, onSaved, onDelete }: We
     try {
       await onDelete(initial.id);
     } catch (e) {
+      if (isSignedOutError(e)) return;
       console.error(e);
       setError("삭제하지 못했습니다. 다시 로그인한 뒤 삭제 버튼을 누르세요.");
       setConfirming(false);

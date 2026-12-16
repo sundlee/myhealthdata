@@ -8,6 +8,7 @@ import { periodText, redrawCharts, renderDashboard, sourceText } from "../../lib
 import { loadWindow, type Loaded } from "../../lib/data/load";
 import { uploadClarity, uploadHealth } from "../../lib/data/upload";
 import { fromTimestamptz, KST_MS } from "../../lib/db/convert";
+import { isSignedOutError, withAuth } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
 
 const ACCEPT = ".csv,.json,text/csv,application/json";
@@ -36,8 +37,9 @@ export default function Dashboard() {
     const now = Date.now() + KST_MS;
     let l: Loaded;
     try {
-      l = await loadWindow(sb, now);
+      l = await withAuth(sb, () => loadWindow(sb, now));
     } catch (e) {
+      if (isSignedOutError(e)) return [];
       setLoadError(errText(e));
       return ["! 데이터를 불러오지 못했습니다: " + errText(e)];
     }
@@ -65,11 +67,11 @@ export default function Dashboard() {
         if (lower.endsWith(".csv")) {
           const readings = parseClarity(text);
           if (!readings.length) throw new Error("혈당 측정값(EGV)을 찾지 못했습니다. Dexcom Clarity에서 내보낸 CSV인지 확인하세요.");
-          const r = await uploadClarity(sb, readings);
+          const r = await withAuth(sb, () => uploadClarity(sb, readings));
           ok.push(`Dexcom Clarity CSV: 측정값 ${r.rows.toLocaleString()}개 저장 (${naiveText(fromTimestamptz(r.from))} ~ ${naiveText(fromTimestamptz(r.to))})`);
         } else if (lower.endsWith(".json")) {
           const health = parseHealth(text);
-          await uploadHealth(sb, health);
+          await withAuth(sb, () => uploadHealth(sb, health));
           const dates = Object.values(health.series).flat().map(([d]) => d).sort();
           ok.push(`Apple 건강 JSON: 지표 ${Object.keys(health.series).length}개 저장` +
             (dates.length ? ` (${dates[0]} ~ ${dates[dates.length - 1]})` : ""));
@@ -77,6 +79,7 @@ export default function Dashboard() {
           throw new Error("CSV 또는 JSON 파일만 불러올 수 있습니다.");
         }
       } catch (e) {
+        if (isSignedOutError(e)) return;
         fail.push(`${f.name}: ${errText(e)}`);
       }
     }

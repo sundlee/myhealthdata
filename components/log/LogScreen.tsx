@@ -5,6 +5,7 @@ import { KST_MS, kstDate } from "../../lib/db/convert";
 import {
   deleteMeal, deleteWeight, frequentItems, listDay, loadItemHistory, saveMeal, saveWeight, type DayEntry,
 } from "../../lib/data/log";
+import { isSignedOutError, withAuth } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
 import DayList from "./DayList";
 import MealForm from "./MealForm";
@@ -58,17 +59,17 @@ export default function LogScreen() {
   const loadDay = useCallback(async () => {
     const req = ++dayReq.current;
     try {
-      const day = await listDay(sb, date);
+      const day = await withAuth(sb, () => listDay(sb, date));
       if (req !== dayReq.current) return;
       setEntries(day); setLoadError(null);
     } catch (e) {
-      if (req === dayReq.current) setLoadError(errText(e));
+      if (req === dayReq.current && !isSignedOutError(e)) setLoadError(errText(e));
     }
   }, [sb, date]);
   const loadHistory = useCallback(async () => {
     try {
       const now = Date.now() + KST_MS;
-      const h = await loadItemHistory(sb, now);
+      const h = await withAuth(sb, () => loadItemHistory(sb, now));
       setHistory({
         names: h.names,
         frequent: {
@@ -77,7 +78,7 @@ export default function LogScreen() {
         },
       });
     } catch (e) {
-      setLoadError(errText(e));
+      if (!isSignedOutError(e)) setLoadError(errText(e));
     }
   }, [sb]);
   useEffect(() => { void loadDay(); }, [loadDay]);
@@ -86,8 +87,8 @@ export default function LogScreen() {
 
   const done = () => { setEditing(null); toast("✓ 저장했습니다"); void reload(); };
   const removed = () => { setEditing(null); toast("✓ 삭제했습니다"); void reload(); };
-  const saveM = useCallback((d: Parameters<typeof saveMeal>[1], id?: string) => saveMeal(sb, d, id), [sb]);
-  const saveW = useCallback((w: Parameters<typeof saveWeight>[1], id?: string) => saveWeight(sb, w, id), [sb]);
+  const saveM = useCallback((d: Parameters<typeof saveMeal>[1], id?: string) => withAuth(sb, () => saveMeal(sb, d, id)), [sb]);
+  const saveW = useCallback((w: Parameters<typeof saveWeight>[1], id?: string) => withAuth(sb, () => saveWeight(sb, w, id)), [sb]);
 
   const pick = (e: DayEntry) => { setEditing(e); setTab(e.type); };
   const changeTab = (t: Tab) => { setEditing(null); setTab(t); };
@@ -115,12 +116,12 @@ export default function LogScreen() {
       {tab === "weight" ? (
         <WeightForm key={edit?.id ?? `new-${date}`} save={saveW} day={date}
           initial={edit?.weight ? { id: edit.id, weight: edit.weight } : undefined}
-          onSaved={done} onDelete={async (id) => { await deleteWeight(sb, id); removed(); }} />
+          onSaved={done} onDelete={async (id) => { await withAuth(sb, () => deleteWeight(sb, id)); removed(); }} />
       ) : (
         <MealForm key={`${tab}-${edit?.id ?? `new-${date}`}`} kind={tab} save={saveM} day={date}
           names={history.names} frequent={history.frequent[tab]}
           initial={edit?.meal ? { id: edit.id, draft: edit.meal } : undefined}
-          onSaved={done} onDelete={async (id) => { await deleteMeal(sb, id); removed(); }} />
+          onSaved={done} onDelete={async (id) => { await withAuth(sb, () => deleteMeal(sb, id)); removed(); }} />
       )}
 
       <DayList entries={entries} selectedId={edit?.id} onSelect={pick} />

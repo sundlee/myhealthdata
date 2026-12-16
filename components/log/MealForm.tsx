@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { KST_MS } from "../../lib/db/convert";
+import { isSignedOutError } from "../../lib/supabase/auth-guard";
 import { suggestNames, type MealDraft } from "../../lib/data/log";
 
 type Item = { name: string; amount: string | null };
@@ -70,6 +71,7 @@ export default function MealForm({ kind, save, names, frequent, day, initial, on
       }
       onSaved?.();
     } catch (e) {
+      if (isSignedOutError(e)) return;
       console.error(e);
       setError("저장하지 못했습니다. 다시 로그인한 뒤 저장 버튼을 누르세요.");
     } finally {
@@ -84,6 +86,7 @@ export default function MealForm({ kind, save, names, frequent, day, initial, on
     try {
       await onDelete(initial.id);
     } catch (e) {
+      if (isSignedOutError(e)) return;
       console.error(e);
       setError("삭제하지 못했습니다. 다시 로그인한 뒤 삭제 버튼을 누르세요.");
       setConfirming(false);

@@ -126,3 +126,16 @@ test("수정할 때 원래 시각을 prevEatenAt으로 넘긴다", async () => {
   await vi.waitFor(() => expect(save).toHaveBeenCalled());
   expect(save.mock.calls[0][0].prevEatenAt).toBe(Date.parse("2026-12-13T11:42:00Z"));
 });
+
+test("로그인 화면으로 이동 중(sentinel)이면 오류 문구를 보이지 않는다", async () => {
+  const user = userEvent.setup();
+  const { SignedOutError } = await import("../lib/supabase/auth-guard");
+  const save = vi.fn().mockRejectedValue(new SignedOutError());
+  render(<MealForm kind="meal" save={save} names={[]} frequent={[]} />);
+  await user.type(screen.getByLabelText("이름"), "두유");
+  await user.type(screen.getByLabelText("양"), "1개");
+  await user.click(screen.getByRole("button", { name: "추가" }));
+  await user.click(screen.getByRole("button", { name: "저장" }));
+  await vi.waitFor(() => expect(save).toHaveBeenCalled());
+  expect(screen.queryByRole("alert")).toBeNull();
+});
