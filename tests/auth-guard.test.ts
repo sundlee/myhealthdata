@@ -1,14 +1,15 @@
+import { AuthApiError, AuthRetryableFetchError } from "@supabase/supabase-js";
 import { expect, test, vi } from "vitest";
 import { ensureFreshSession, isJwtError, isSignedOutError, withAuth } from "../lib/supabase/auth-guard";
 
 const NOW = 1_700_000_000_000;
 const sec = (ms: number) => Math.floor(ms / 1000);
 
-function fake(opts: { expiresInMs?: number | null; refreshError?: boolean } = {}) {
+function fake(opts: { expiresInMs?: number | null; refreshError?: boolean | Error } = {}) {
   const session = opts.expiresInMs === null ? null : { expires_at: sec(NOW + (opts.expiresInMs ?? 3_600_000)) };
   const refreshSession = vi.fn().mockResolvedValue(
     opts.refreshError
-      ? { data: { session: null }, error: new Error("Invalid Refresh Token") }
+      ? { data: { session: null }, error: opts.refreshError instanceof Error ? opts.refreshError : new AuthApiError("Invalid Refresh Token: Refresh Token Not Found", 400, "refresh_token_not_found") }
       : { data: { session: { expires_at: sec(NOW + 3_600_000) } }, error: null },
   );
   const getSession = vi.fn().mockResolvedValue({ data: { session }, error: null });
@@ -103,4 +104,38 @@ test("JWT 아닌 오류: 그대로 던지고 갱신/로그아웃 없음", async 
   await expect(withAuth(f.sb, () => Promise.reject(boom), out, NOW)).rejects.toBe(boom);
   expect(f.refreshSession).not.toHaveBeenCalled();
   expect(out).not.toHaveBeenCalled();
+});
+
+test("갱신이 네트워크 오류로 실패: 로그아웃하지 않고 원래 오류를 던진다", async () => {
+  const net = new AuthRetryableFetchError("Failed to fetch", 0);
+  const f = fake({ expiresInMs: 10_000, refreshError: net });
+  const fn = vi.fn(), out = vi.fn();
+  await expect(withAuth(f.sb, fn, out, NOW)).rejects.toBe(net);
+  expect(out).not.toHaveBeenCalled();
+  expect(fn).not.toHaveBeenCalled();
+});
+
+test("갱신이 TypeError(fetch 실패)로 던져도 로그아웃하지 않는다", async () => {
+  const f = fake({ expiresInMs: 10_000 });
+  const te = new TypeError("Failed to fetch");
+  (f.refreshSession as ReturnType<typeof vi.fn>).mockRejectedValue(te);
+  const out = vi.fn();
+  await expect(withAuth(f.sb, vi.fn(), out, NOW)).rejects.toBe(te);
+  expect(out).not.toHaveBeenCalled();
+});
+
+test("JWT 오류 후 재시도 경로도 네트워크 오류면 로그아웃하지 않는다", async () => {
+  const net = new AuthRetryableFetchError("down", 503);
+  const f = fake({ refreshError: net });
+  const out = vi.fn();
+  await expect(withAuth(f.sb, vi.fn().mockRejectedValue(new Error("JWT expired")), out, NOW)).rejects.toBe(net);
+  expect(out).not.toHaveBeenCalled();
+});
+
+test("갱신이 400 Invalid Refresh Token: onSignedOut", async () => {
+  const f = fake({ expiresInMs: 10_000, refreshError: new AuthApiError("Invalid Refresh Token", 400, "invalid_grant") });
+  const out = vi.fn();
+  const err = await withAuth(f.sb, vi.fn(), out, NOW).catch((e) => e);
+  expect(isSignedOutError(err)).toBe(true);
+  expect(out).toHaveBeenCalledTimes(1);
 });

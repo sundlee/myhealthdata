@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { isAuthApiError, isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
 
 type AuthClient = Pick<SupabaseClient, "auth">;
 
@@ -19,13 +19,29 @@ export function isJwtError(e: unknown): boolean {
   return typeof msg === "string" && JWT_RE.test(msg);
 }
 
+const AUTH_FAIL_RE = /refresh token|invalid grant|session.*(missing|not found)/i;
+
+/** 갱신 토큰이 더 이상 쓸 수 없는 오류인가. 네트워크/서버 일시 오류는 아니다. */
+function isAuthFailure(e: unknown): boolean {
+  if (isAuthRetryableFetchError(e)) return false;
+  if (isAuthApiError(e) && [400, 401, 403].includes(e.status)) return true;
+  return e instanceof Error && !(e instanceof TypeError) && AUTH_FAIL_RE.test(e.message);
+}
+
+/** true: 갱신됨, false: 로그아웃 상태. 네트워크 오류는 원래 오류 그대로 던진다. */
 async function refresh(sb: AuthClient): Promise<boolean> {
+  let res;
   try {
-    const { data, error } = await sb.auth.refreshSession();
-    return !error && !!data.session;
-  } catch {
-    return false;
+    res = await sb.auth.refreshSession();
+  } catch (e) {
+    if (isAuthFailure(e)) return false;
+    throw e;
   }
+  if (res.error) {
+    if (isAuthFailure(res.error)) return false;
+    throw res.error;
+  }
+  return !!res.data.session;
 }
 
 export async function ensureFreshSession(sb: AuthClient, now = Date.now()): Promise<"ok" | "signed-out"> {
