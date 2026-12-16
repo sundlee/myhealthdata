@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
-import { DESCRIPTION, SITE_URL, pageMetadata } from "../lib/seo";
+import { DESCRIPTION, SITE_NAME, SITE_URL, pageMetadata } from "../lib/seo";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  ...pageMetadata("내 건강 데이터"),
+  ...pageMetadata(SITE_NAME),
   metadataBase: new URL(SITE_URL),
   description: DESCRIPTION,
 };

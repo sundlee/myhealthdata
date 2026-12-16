@@ -6,9 +6,9 @@ import * as insights from "../app/(app)/insights/page";
 
 describe("SEO metadata", () => {
   test.each([
-    ["/", main, "메인"],
-    ["/log", log, "기록"],
-    ["/insights", insights, "연관성"],
+    ["/", main, "메인 - 나의 건강 데이터"],
+    ["/log", log, "기록 - 나의 건강 데이터"],
+    ["/insights", insights, "연관성 - 나의 건강 데이터"],
   ])("%s 페이지 제목과 설명, 이미지", (_path, mod, title) => {
     const m = (mod as { metadata: ReturnType<typeof pageMetadata> }).metadata;
     expect(m.title).toBe(title);
@@ -18,6 +18,6 @@ describe("SEO metadata", () => {
   });
 
   test("설명 문구", () => {
-    expect(DESCRIPTION).toBe("내 건강 데이터를 보여줍니다.");
+    expect(DESCRIPTION).toBe("내 건강 데이터를 보여주고 입력하는 곳입니다.");
   });
 });
