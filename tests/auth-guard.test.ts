@@ -1,6 +1,6 @@
 import { AuthApiError, AuthRetryableFetchError } from "@supabase/supabase-js";
 import { expect, test, vi } from "vitest";
-import { ensureFreshSession, isJwtError, isSignedOutError, withAuth } from "../lib/supabase/auth-guard";
+import { ensureFreshSession, isClockSkewError, isJwtError, isSignedOutError, withAuth } from "../lib/supabase/auth-guard";
 
 const NOW = 1_700_000_000_000;
 const sec = (ms: number) => Math.floor(ms / 1000);
@@ -138,4 +138,35 @@ test("갱신이 400 Invalid Refresh Token: onSignedOut", async () => {
   const err = await withAuth(f.sb, vi.fn(), out, NOW).catch((e) => e);
   expect(isSignedOutError(err)).toBe(true);
   expect(out).toHaveBeenCalledTimes(1);
+});
+
+test("isClockSkewError", () => {
+  expect(isClockSkewError(new Error("JWT issued at future"))).toBe(true);
+  expect(isClockSkewError({ message: "JWT issued at future", code: "PGRST303" })).toBe(true);
+  expect(isClockSkewError(new Error("JWT expired"))).toBe(false);
+});
+
+test("JWT issued at future: 갱신 없이 대기 후 재시도 성공", async () => {
+  const f = fake();
+  const skew = { message: "JWT issued at future", code: "PGRST303" };
+  const fn = vi.fn().mockRejectedValueOnce(skew).mockRejectedValueOnce(skew).mockResolvedValueOnce("ok");
+  const wait = vi.fn().mockResolvedValue(undefined);
+  const out = vi.fn();
+  expect(await withAuth(f.sb, fn, out, NOW, wait)).toBe("ok");
+  expect(fn).toHaveBeenCalledTimes(3);
+  expect(wait).toHaveBeenCalledTimes(2);
+  expect(f.refreshSession).not.toHaveBeenCalled();
+  expect(out).not.toHaveBeenCalled();
+});
+
+test("JWT issued at future 계속: 로그아웃하지 않고 오류 전달", async () => {
+  const f = fake();
+  const fn = vi.fn().mockRejectedValue(new Error("JWT issued at future"));
+  const wait = vi.fn().mockResolvedValue(undefined);
+  const out = vi.fn();
+  const err = await withAuth(f.sb, fn, out, NOW, wait).catch((e: Error) => e) as Error;
+  expect(err.message).toBe("JWT issued at future");
+  expect(fn).toHaveBeenCalledTimes(4);
+  expect(f.refreshSession).not.toHaveBeenCalled();
+  expect(out).not.toHaveBeenCalled();
 });
