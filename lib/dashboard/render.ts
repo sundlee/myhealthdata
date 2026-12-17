@@ -305,7 +305,8 @@ function chart(id: string, o: ChartOpts) {
     let lo = 0, hi = o.xs.length - 1;
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (o.xs[mid] < xv) lo = mid; else hi = mid; }
     const i = Math.abs(o.xs[lo] - xv) < Math.abs(o.xs[hi] - xv) ? lo : hi;
-    const L = (o.lines || []).find(l => l.ys[i] != null);
+    // 나중에 그린(위에 있는) 선을 먼저 가리킨다.
+    const L = (o.lines || []).slice().reverse().find(l => l.ys[i] != null);
     const yv = L ? L.ys[i] : o.bars ? o.bars.ys[i] : null;
     const cx = sx(o.xs[i]);
     cross.setAttribute("x1", String(cx)); cross.setAttribute("x2", String(cx)); cross.setAttribute("visibility", "visible");
@@ -360,7 +361,7 @@ function dayTicks(xs: number[], every: number): [number, string][] {
 /* ---------- 차트 그리기 ---------- */
 function renderCharts() {
   const d = D!, v = V!;
-  const S1 = css("--s1"), SLEEP = css("--ink2");
+  const S1 = css("--s1"), MEAN = css("--s2"), SLEEP = css("--ink2");
   const refs = [{ y: 180, label: "180 상한" }, { y: 70, label: "70 하한" }];
 
   // AGP
@@ -392,27 +393,30 @@ function renderCharts() {
   });
 
   // 아침 기준 시각 혈당
-  // 수면 시간(깬 날짜 기준)이 있으면 같은 날짜에 막대로 겹쳐 그린다.
+  // 같은 날짜에 일 평균 혈당을 선으로, 수면 시간(깬 날짜 기준)이 있으면 막대로 겹쳐 그린다.
   const MG = v.morning;
   const sleep = new Map((d.health.sleep ?? []).filter(([k]) => k >= v.from.slice(0, 10) && k <= v.to.slice(0, 10)));
   const showSleep = MG.length > 0 && sleep.size > 0;
-  $("morningLegend").innerHTML = showSleep
-    ? `<span><i class="ln" style="background:${S1}"></i>${d.morningTime} 혈당 (왼쪽 축, mg/dL)</span>` +
-      `<span><i class="sw" style="background:${SLEEP};opacity:.35"></i>전날 밤 수면 시간 (오른쪽 축, 시간)</span>`
+  const dayMean = new Map(v.daily.map(r => [r.date, r.mean]));
+  $("morningLegend").innerHTML = MG.length
+    ? `<span><i class="ln" style="background:${S1}"></i>${d.morningTime} 혈당</span>` +
+      `<span><i class="ln" style="background:${MEAN}"></i>일 평균 혈당</span>` +
+      (showSleep ? `<span><i class="sw" style="background:${SLEEP};opacity:.35"></i>전날 밤 수면 시간 (오른쪽 축)</span>` : "")
     : "";
   if (!MG.length) $("morning").innerHTML = "";
   else {
     const byDate = new Map(MG.map(r => [r.date, r]));
-    const dates = [...new Set([...byDate.keys(), ...(showSleep ? sleep.keys() : [])])].sort();
+    const dates = [...new Set([...byDate.keys(), ...dayMean.keys(), ...(showSleep ? sleep.keys() : [])])].sort();
     const xs = dates.map(k => tms(k + "T00:00"));
     const ys = dates.map(k => byDate.get(k)?.value ?? null);
-    const glucose = ys.filter((y): y is number => y != null);
+    const means = dates.map(k => dayMean.get(k) ?? null);
+    const glucose = [...ys, ...means].filter((y): y is number => y != null);
     const a0 = tms(v.from.slice(0, 10) + "T00:00"), a1 = tms(v.to.slice(0, 10) + "T00:00");
     const sp = (a1 - a0) / 86400000;
     const sleepH = dates.map(k => (showSleep && sleep.has(k) ? sleep.get(k)! / 60 : null));
     const maxH = Math.max(12, Math.ceil(Math.max(0, ...sleepH.map(h => h ?? 0)) / 2) * 2);
     chart("morning", {
-      label: showSleep ? `${d.morningLabel} 혈당과 수면 시간` : `${d.morningLabel} 혈당`, h: 220, xs,
+      label: `${d.morningLabel} 혈당, 일 평균 혈당${showSleep ? ", 수면 시간" : ""}`, h: 220, xs,
       x: { min: a0 - 43200000, max: a1 + 43200000, ticks: dayTicks([a0, a1], sp > 20 ? 7 : sp > 8 ? 2 : 1) },
       y: { min: 40, max: Math.max(200, Math.ceil(Math.max(...glucose) / 50) * 50) },
       ...(showSleep ? {
@@ -421,11 +425,14 @@ function renderCharts() {
           y: { min: 0, max: maxH, ticks: niceTicks(0, maxH, 3), fmt: (h: number) => `${h}h` },
         },
       } : {}),
-      lines: [{ ys, color: S1, gap: 1.5 * 86400000, dots: true }],
+      // 아침 혈당을 위에 그린다. 호버 점도 아침 혈당을 먼저 가리킨다.
+      lines: [{ ys: means, color: MEAN, gap: 1.5 * 86400000, dots: true },
+              { ys, color: S1, gap: 1.5 * 86400000, dots: true }],
       refs,
       tip: i => {
-        const r = byDate.get(dates[i]), h = sleepH[i];
-        return (r ? `${r.date} ${r.time}<br><b>${r.value}</b> mg/dL` : `${dates[i]}<br>${d.morningTime} 혈당 없음`) +
+        const r = byDate.get(dates[i]), mv = means[i], h = sleepH[i];
+        return (r ? `${r.date} ${r.time}<br>${d.morningTime} 혈당 <b>${r.value}</b> mg/dL` : `${dates[i]}<br>${d.morningTime} 혈당 없음`) +
+          (mv != null ? `<br>일 평균 ${mv} mg/dL` : "") +
           (h != null ? `<br>수면 ${sleepText(h * 60)}` : "");
       },
     });
