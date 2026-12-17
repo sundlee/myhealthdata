@@ -83,6 +83,15 @@ export async function deleteWeight(sb: SupabaseClient, id: string): Promise<void
   check(await sb.from("weights").delete().eq("id", id));
 }
 
+/** 가장 최근에 측정한 체중(kg). 기록이 없으면 null. */
+export async function latestWeight(sb: SupabaseClient): Promise<number | null> {
+  const rows = (check(await sb.from("weights").select("kg, measured_on, measured_time")
+    .order("measured_on", { ascending: false })
+    .order("measured_time", { ascending: false, nullsFirst: false })
+    .range(0, 0)) ?? []) as { kg: number | string }[];
+  return rows.length > 0 ? Number(rows[0].kg) : null;
+}
+
 function hhmm(naive: number): string {
   return new Date(naive).toISOString().slice(11, 16);
 }

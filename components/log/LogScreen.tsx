@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KST_MS, kstDate } from "../../lib/db/convert";
 import {
-  deleteMeal, deleteWeight, frequentItems, listDay, loadItemHistory, saveMeal, saveWeight, type DayEntry,
+  deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadItemHistory, saveMeal, saveWeight, type DayEntry,
 } from "../../lib/data/log";
 import { isSignedOutError, withAuth } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
@@ -31,6 +31,8 @@ export default function LogScreen() {
   const [history, setHistory] = useState<{ names: string[]; frequent: Record<"meal" | "supplement", { name: string; amount: string | null }[]> }>({
     names: [], frequent: { meal: [], supplement: [] },
   });
+  const [lastKg, setLastKg] = useState<number | null>(null);
+  const [weightSaves, setWeightSaves] = useState(0);
   const [editing, setEditing] = useState<DayEntry | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -81,10 +83,20 @@ export default function LogScreen() {
       if (!isSignedOutError(e)) setLoadError(errText(e));
     }
   }, [sb]);
+  const loadLastKg = useCallback(async () => {
+    try {
+      setLastKg(await withAuth(sb, () => latestWeight(sb)));
+    } catch (e) {
+      if (!isSignedOutError(e)) setLoadError(errText(e));
+    }
+  }, [sb]);
   useEffect(() => { void loadDay(); }, [loadDay]);
+  useEffect(() => { void loadLastKg(); }, [loadLastKg]);
   useEffect(() => { void loadHistory(); }, [loadHistory]);
-  const reload = useCallback(() => Promise.all([loadDay(), loadHistory()]), [loadDay, loadHistory]);
+  const reload = useCallback(() => Promise.all([loadDay(), loadHistory(), loadLastKg()]), [loadDay, loadHistory, loadLastKg]);
 
+  // 새 체중을 저장하면 폼을 새로 만들어 최근 체중으로 다시 채운다.
+  const weightDone = () => { setWeightSaves((n) => n + 1); done(); };
   const done = () => { setEditing(null); toast("✓ 저장했습니다"); void reload(); };
   const removed = () => { setEditing(null); toast("✓ 삭제했습니다"); void reload(); };
   const saveM = useCallback((d: Parameters<typeof saveMeal>[1], id?: string) => withAuth(sb, () => saveMeal(sb, d, id)), [sb]);
@@ -114,9 +126,9 @@ export default function LogScreen() {
       {loadError && <div role="alert" className="lf-err">기록을 불러오지 못했습니다: {loadError}</div>}
 
       {tab === "weight" ? (
-        <WeightForm key={edit?.id ?? `new-${date}`} save={saveW} day={date}
+        <WeightForm key={edit?.id ?? `new-${date}-${weightSaves}`} save={saveW} day={date} lastKg={lastKg}
           initial={edit?.weight ? { id: edit.id, weight: edit.weight } : undefined}
-          onSaved={done} onDelete={async (id) => { await withAuth(sb, () => deleteWeight(sb, id)); removed(); }} />
+          onSaved={edit ? done : weightDone} onDelete={async (id) => { await withAuth(sb, () => deleteWeight(sb, id)); removed(); }} />
       ) : (
         <MealForm key={`${tab}-${edit?.id ?? `new-${date}`}`} kind={tab} save={saveM} day={date}
           names={history.names} frequent={history.frequent[tab]}

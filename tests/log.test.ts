@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "vitest";
-import { deleteMeal, deleteWeight, frequentItems, listDay, loadItemHistory, saveMeal, saveWeight, suggestNames } from "../lib/data/log";
+import { deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadItemHistory, saveMeal, saveWeight, suggestNames } from "../lib/data/log";
 import { toTimestamptz } from "../lib/db/convert";
 
 type Row = Record<string, any>;
@@ -221,4 +221,17 @@ test("항목 이력의 recent에 종류가 들어 있다", async () => {
   db.meals.push({ id: "s", eaten_at: toTimestamptz(now - DAY), kind: "supplement", meal_items: [{ name: "고지혈증약", amount: null }] });
   const res = await loadItemHistory(fakeSb(), now);
   expect(res.recent).toEqual([{ name: "고지혈증약", amount: null, eatenAt: now - DAY, kind: "supplement" }]);
+});
+
+test("최근 체중: 날짜·시각이 가장 늦은 기록", async () => {
+  db.weights = [
+    { id: "a", measured_on: "2026-12-10", measured_time: "07:00:00", kg: "80.0" },
+    { id: "b", measured_on: "2026-12-12", measured_time: "06:00:00", kg: "79.1" },
+    { id: "c", measured_on: "2026-12-12", measured_time: "21:00:00", kg: "79.6" },
+  ];
+  expect(await latestWeight(fakeSb())).toBe(79.6);
+});
+
+test("최근 체중: 기록 없으면 null", async () => {
+  expect(await latestWeight(fakeSb())).toBeNull();
 });

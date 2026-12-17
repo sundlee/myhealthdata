@@ -10,11 +10,13 @@ export interface WeightFormProps {
   /** 목록에서 고른 날짜(YYYY-MM-DD). */
   day?: string;
   initial?: { id: string; weight: WeightIn };
+  /** 가장 최근 체중. 새 기록 폼의 체중 칸을 이 값으로 미리 채운다. */
+  lastKg?: number | null;
   onSaved?: () => void;
   onDelete?: (id: string) => Promise<void>;
 }
 
-export default function WeightForm({ save, day, initial, onSaved, onDelete }: WeightFormProps) {
+export default function WeightForm({ save, day, initial, lastKg, onSaved, onDelete }: WeightFormProps) {
   const nowIso = () => new Date(Date.now() + KST_MS).toISOString();
   const [date, setDate] = useState(initial?.weight.date ?? day ?? nowIso().slice(0, 10));
   const [time, setTime] = useState(initial ? (initial.weight.time ?? "") : nowIso().slice(11, 16));
@@ -31,7 +33,13 @@ export default function WeightForm({ save, day, initial, onSaved, onDelete }: We
     window.addEventListener("focus", refresh);
     return () => { document.removeEventListener("visibilitychange", refresh); window.removeEventListener("focus", refresh); };
   }, [initial, day]);
-  const [kg, setKg] = useState(initial ? String(initial.weight.kg) : "");
+  const [kg, setKg] = useState(initial ? String(initial.weight.kg) : lastKg != null ? String(lastKg) : "");
+  // 체중 칸을 직접 고치기 전까지 최근 체중이 늦게 도착해도 채운다.
+  const kgTouched = useRef(false);
+  useEffect(() => {
+    if (initial || kgTouched.current || lastKg == null) return;
+    setKg(String(lastKg));
+  }, [initial, lastKg]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,7 +90,7 @@ export default function WeightForm({ save, day, initial, onSaved, onDelete }: We
       <label className="lf"><span>시각</span>
         <input type="time" value={time} onChange={(e) => { touched.current = true; setTime(e.target.value); }} /></label>
       <label className="lf"><span>체중 (kg)</span>
-        <input inputMode="decimal" value={kg} onChange={(e) => setKg(e.target.value)} placeholder="20~300" /></label>
+        <input inputMode="decimal" value={kg} onChange={(e) => { kgTouched.current = true; setKg(e.target.value); }} placeholder="20~300" /></label>
       {error && <div role="alert" className="lf-err">{error}</div>}
       <div className="lf-actions">
         <button type="button" className="btn primary" disabled={!valid || busy || !date}
