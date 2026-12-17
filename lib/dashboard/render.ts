@@ -47,7 +47,7 @@ const DASH_HTML = `
   <div class="legend" id="segLegend"></div>
 </div>
 
-<h2 id="morningTitle">아침 혈당</h2>
+<h2 id="morningTitle">아침 혈당, 일 평균, 수면 시간</h2>
 <div class="sub" id="morningDesc"></div>
 <div class="card">
   <div class="tiles" id="morningTiles"></div>
@@ -147,7 +147,7 @@ function renderView() {
   $("exNote").innerHTML = notes.join("<br>");
   $("heroTir").textContent = B.in + "%";
   const MG = C.morning;
-  $("morningTitle").textContent = `${d.morningLabel} 혈당`;
+  $("morningTitle").textContent = "아침 혈당, 일 평균, 수면 시간";
   $("morningDesc").textContent = `매일 ${d.morningTime}에 가장 가까운 측정값입니다 (앞뒤 ${d.morningGap}분 이내). 센서 교체 직후 측정값은 쓰지 않습니다.`;
   $("morningTiles").innerHTML = MG
     ? ([["평균", MG.mean, "mg/dL"], ["최저", MG.min, "mg/dL"], ["최고", MG.max, "mg/dL"], ["기록 일수", MG.days, "일"]] as const)
