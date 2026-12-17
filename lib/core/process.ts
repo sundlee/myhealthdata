@@ -258,9 +258,39 @@ const MEAN_METRICS: Record<string, string> = {
   HKQuantityTypeIdentifierHeartRateRecoveryOneMinute: "recovery",
 };
 
+interface HealthPoint {
+  timestamp?: string; value: number;
+  start?: string; end?: string; startDate?: string; endDate?: string;
+}
 interface HealthExport {
   export_date?: string;
-  metrics?: { id?: string; data_points?: { timestamp: string; value: number }[] }[];
+  metrics?: { id?: string; data_points?: HealthPoint[] }[];
+}
+
+const SLEEP_ID = "HKCategoryTypeIdentifierSleepAnalysis";
+/** HKCategoryValueSleepAnalysis 중 잠든 시간이 아닌 값: 0 침대에 있음, 2 깸. */
+const NOT_ASLEEP = new Set([0, 2]);
+
+/**
+ * 수면 기록을 깬 날짜별 수면 시간(분)으로 모은다.
+ * 시작·끝 시각이 있으면 그 길이를 쓰고, value는 수면 단계로 본다.
+ * 시각이 하나(timestamp)뿐이면 value를 수면 시간(분)으로 보고, 정오 이후 기록은 다음 날 아침의 수면으로 센다.
+ */
+function sleepByDay(points: HealthPoint[]): [string, number][] {
+  const perDay = new Map<string, number>();
+  const add = (day: string, min: number) => { if (min > 0) perDay.set(day, (perDay.get(day) ?? 0) + min); };
+  for (const p of points) {
+    const s = Date.parse(p.start ?? p.startDate ?? ""), e = Date.parse(p.end ?? p.endDate ?? "");
+    if (Number.isFinite(s) && Number.isFinite(e)) {
+      if (!NOT_ASLEEP.has(p.value)) add(ymd(e + KST), (e - s) / 60000);
+      continue;
+    }
+    const t = Date.parse(p.timestamp ?? "");
+    if (!Number.isFinite(t)) continue;
+    const local = t + KST;
+    add(ymd(new Date(local).getUTCHours() >= 12 ? local + DAY : local), p.value);
+  }
+  return [...perDay.keys()].sort().map(k => [k, perDay.get(k)!] as [string, number]);
 }
 
 /** HealthExport JSON 텍스트에서 필요한 지표만 날짜별로 모은다. */
@@ -271,10 +301,16 @@ export function parseHealth(text: string): HealthData {
   const out: Record<string, [string, number][]> = {};
   for (const m of d.metrics) {
     const id = m.id ?? "";
+    if (id === SLEEP_ID) {
+      const sleep = sleepByDay(m.data_points ?? []);
+      if (sleep.length) out.sleep = sleep;
+      continue;
+    }
     const key = SUM_METRICS[id] ?? MEAN_METRICS[id];
     if (!key) continue;
     const perDay = new Map<string, number[]>();
     for (const p of m.data_points ?? []) {
+      if (!p.timestamp) continue;
       const day = ymd(Date.parse(p.timestamp) + KST);
       if (!perDay.has(day)) perDay.set(day, []);
       perDay.get(day)!.push(p.value);
@@ -346,6 +382,8 @@ export function buildPayload(readings: Reading[], health: HealthData | null, loa
       exercise: series(exercise, 0),
       vo2: series(h.vo2, 1),
       walkHr: series(h.walkHr, 1),
+      /** 깬 날짜별 수면 시간(분) */
+      sleep: series(h.sleep, 0),
     },
   };
 }

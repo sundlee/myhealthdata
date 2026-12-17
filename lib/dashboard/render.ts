@@ -51,6 +51,7 @@ const DASH_HTML = `
 <div class="sub" id="morningDesc"></div>
 <div class="card">
   <div class="tiles" id="morningTiles"></div>
+  <div class="legend" id="morningLegend"></div>
   <div class="chart" id="morning"></div>
 </div>
 
@@ -211,7 +212,15 @@ interface ChartOpts {
   y: { min: number; max: number };
   lines?: ChartLine[];
   areas?: { lo: number[]; hi: number[]; color: string; op: number }[];
-  bars?: { ys: (number | null)[]; color: string };
+  /**
+   * 막대. y가 있으면 막대는 그 눈금을 따로 쓰고 오른쪽에 축을 그린다.
+   * slot은 막대 하나가 차지하는 x 폭(x 단위)이다. 없으면 점 개수로 나눈다.
+   */
+  bars?: {
+    ys: (number | null)[]; color: string; op?: number;
+    y?: { min: number; max: number; ticks: number[]; fmt: (v: number) => string };
+    slot?: number;
+  };
   refs?: { y: number; label: string }[];
   markers?: MealMarker[];
   tip: (i: number) => string;
@@ -220,10 +229,13 @@ interface ChartOpts {
 function chart(id: string, o: ChartOpts) {
   const box = $(id); box.innerHTML = "";
   const W = box.clientWidth || 600, H = o.h || 240;
-  const m = { l: 44, r: o.refs ? 56 : 12, t: 10, b: 26 };
+  const ownBarAxis = !!o.bars?.y;
+  const m = { l: 44, r: ownBarAxis ? 36 : o.refs ? 56 : 12, t: 10, b: 26 };
   const pw = W - m.l - m.r, ph = H - m.t - m.b;
   const sx = (v: number) => m.l + (v - o.x.min) / (o.x.max - o.x.min) * pw;
   const sy = (v: number) => m.t + ph - (Math.max(o.y.min, Math.min(o.y.max, v)) - o.y.min) / (o.y.max - o.y.min) * ph;
+  const by = o.bars?.y;
+  const sb = by ? (v: number) => m.t + ph - (Math.max(by.min, Math.min(by.max, v)) - by.min) / (by.max - by.min) * ph : sy;
   const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": o.label || "" }, box);
 
   for (const t of niceTicks(o.y.min, o.y.max, o.yTicks || 4)) {
@@ -247,16 +259,25 @@ function chart(id: string, o: ChartOpts) {
   }
   if (o.bars) {
     const bars = o.bars;
-    const slot = pw / o.xs.length, bw = Math.max(1, Math.min(24, slot - 2));
+    const slot = bars.slot ? sx(o.x.min + bars.slot) - sx(o.x.min) : pw / o.xs.length;
+    const bw = Math.max(1, Math.min(24, bars.slot ? slot * 0.6 : slot - 2));
     o.xs.forEach((x, i) => {
       const v = bars.ys[i]; if (v == null) return;
-      const x0 = sx(x) - bw / 2, y0 = sy(v), hgt = m.t + ph - y0, r = Math.min(4, bw / 2, hgt);
-      el("path", { d: `M${x0},${m.t + ph}V${y0 + r}Q${x0},${y0} ${x0 + r},${y0}H${x0 + bw - r}Q${x0 + bw},${y0} ${x0 + bw},${y0 + r}V${m.t + ph}Z`, fill: bars.color }, svg);
+      const x0 = sx(x) - bw / 2, y0 = sb(v), hgt = m.t + ph - y0, r = Math.min(4, bw / 2, hgt);
+      el("path", { d: `M${x0},${m.t + ph}V${y0 + r}Q${x0},${y0} ${x0 + r},${y0}H${x0 + bw - r}Q${x0 + bw},${y0} ${x0 + bw},${y0 + r}V${m.t + ph}Z`, fill: bars.color, "fill-opacity": bars.op ?? 1 }, svg);
     });
+    // 막대 전용 눈금: 오른쪽 축
+    if (by) for (const t of by.ticks) {
+      el("text", { x: m.l + pw + 6, y: sb(t) + 4, fill: css("--ink2"), "font-size": 11 }, svg).textContent = by.fmt(t);
+    }
   }
   for (const r of o.refs || []) {
     el("line", { x1: m.l, x2: m.l + pw, y1: sy(r.y), y2: sy(r.y), stroke: css("--ink2"), "stroke-width": 1.5, "stroke-dasharray": "6 4" }, svg);
-    el("text", { x: m.l + pw + 6, y: sy(r.y) + 4, fill: css("--ink2"), "font-size": 11 }, svg).textContent = r.label;
+    // 오른쪽 여백을 막대 축이 쓰면 이름표는 선 위 왼쪽에 둔다.
+    const lab = ownBarAxis
+      ? el("text", { x: m.l + 4, y: sy(r.y) - 4, fill: css("--ink2"), "font-size": 11 }, svg)
+      : el("text", { x: m.l + pw + 6, y: sy(r.y) + 4, fill: css("--ink2"), "font-size": 11 }, svg);
+    lab.textContent = r.label;
   }
   for (const L of o.lines || []) {
     let d = "", pen = false;
@@ -289,7 +310,7 @@ function chart(id: string, o: ChartOpts) {
     const cx = sx(o.xs[i]);
     cross.setAttribute("x1", String(cx)); cross.setAttribute("x2", String(cx)); cross.setAttribute("visibility", "visible");
     if (yv != null) {
-      dot.setAttribute("cx", String(cx)); dot.setAttribute("cy", String(sy(yv))); dot.setAttribute("visibility", "visible");
+      dot.setAttribute("cx", String(cx)); dot.setAttribute("cy", String(L ? sy(yv) : sb(yv))); dot.setAttribute("visibility", "visible");
       dot.setAttribute("fill", L ? L.color : o.bars!.color);
     } else dot.setAttribute("visibility", "hidden");
     tip.innerHTML = o.tip(i); tip.style.display = "block";
@@ -320,6 +341,12 @@ function chart(id: string, o: ChartOpts) {
   }
 }
 
+/** 분을 "7시간 12분"처럼 쓴다. */
+function sleepText(min: number): string {
+  const m = Math.round(min), h = Math.floor(m / 60), r = m % 60;
+  return h ? `${h}시간${r ? ` ${r}분` : ""}` : `${r}분`;
+}
+
 function dayTicks(xs: number[], every: number): [number, string][] {
   const out: [number, string][] = [];
   if (!xs.length) return out;
@@ -333,7 +360,7 @@ function dayTicks(xs: number[], every: number): [number, string][] {
 /* ---------- 차트 그리기 ---------- */
 function renderCharts() {
   const d = D!, v = V!;
-  const S1 = css("--s1");
+  const S1 = css("--s1"), SLEEP = css("--ink2");
   const refs = [{ y: 180, label: "180 상한" }, { y: 70, label: "70 하한" }];
 
   // AGP
@@ -365,19 +392,42 @@ function renderCharts() {
   });
 
   // 아침 기준 시각 혈당
+  // 수면 시간(깬 날짜 기준)이 있으면 같은 날짜에 막대로 겹쳐 그린다.
   const MG = v.morning;
+  const sleep = new Map((d.health.sleep ?? []).filter(([k]) => k >= v.from.slice(0, 10) && k <= v.to.slice(0, 10)));
+  const showSleep = MG.length > 0 && sleep.size > 0;
+  $("morningLegend").innerHTML = showSleep
+    ? `<span><i class="ln" style="background:${S1}"></i>${d.morningTime} 혈당 (왼쪽 축, mg/dL)</span>` +
+      `<span><i class="sw" style="background:${SLEEP};opacity:.35"></i>전날 밤 수면 시간 (오른쪽 축, 시간)</span>`
+    : "";
   if (!MG.length) $("morning").innerHTML = "";
   else {
-    const xs = MG.map(r => tms(r.date + "T00:00")), ys = MG.map(r => r.value);
+    const byDate = new Map(MG.map(r => [r.date, r]));
+    const dates = [...new Set([...byDate.keys(), ...(showSleep ? sleep.keys() : [])])].sort();
+    const xs = dates.map(k => tms(k + "T00:00"));
+    const ys = dates.map(k => byDate.get(k)?.value ?? null);
+    const glucose = ys.filter((y): y is number => y != null);
     const a0 = tms(v.from.slice(0, 10) + "T00:00"), a1 = tms(v.to.slice(0, 10) + "T00:00");
     const sp = (a1 - a0) / 86400000;
+    const sleepH = dates.map(k => (showSleep && sleep.has(k) ? sleep.get(k)! / 60 : null));
+    const maxH = Math.max(12, Math.ceil(Math.max(0, ...sleepH.map(h => h ?? 0)) / 2) * 2);
     chart("morning", {
-      label: `${d.morningLabel} 혈당`, h: 220, xs,
+      label: showSleep ? `${d.morningLabel} 혈당과 수면 시간` : `${d.morningLabel} 혈당`, h: 220, xs,
       x: { min: a0 - 43200000, max: a1 + 43200000, ticks: dayTicks([a0, a1], sp > 20 ? 7 : sp > 8 ? 2 : 1) },
-      y: { min: 40, max: Math.max(200, Math.ceil(Math.max(...ys) / 50) * 50) },
+      y: { min: 40, max: Math.max(200, Math.ceil(Math.max(...glucose) / 50) * 50) },
+      ...(showSleep ? {
+        bars: {
+          ys: sleepH, color: SLEEP, op: 0.35, slot: 86400000,
+          y: { min: 0, max: maxH, ticks: niceTicks(0, maxH, 3), fmt: (h: number) => `${h}h` },
+        },
+      } : {}),
       lines: [{ ys, color: S1, gap: 1.5 * 86400000, dots: true }],
       refs,
-      tip: i => `${MG[i].date} ${MG[i].time}<br><b>${MG[i].value}</b> mg/dL`,
+      tip: i => {
+        const r = byDate.get(dates[i]), h = sleepH[i];
+        return (r ? `${r.date} ${r.time}<br><b>${r.value}</b> mg/dL` : `${dates[i]}<br>${d.morningTime} 혈당 없음`) +
+          (h != null ? `<br>수면 ${sleepText(h * 60)}` : "");
+      },
     });
   }
 
