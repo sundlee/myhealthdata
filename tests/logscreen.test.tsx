@@ -62,3 +62,50 @@ test("숫자로 연도를 치는 중간값은 지우지 않는다", async () => 
   await set(input, "0002-12-19");
   expect(input).toHaveValue("0002-12-19");
 });
+
+const at = (iso: string) => vi.setSystemTime(new Date(iso));
+const clickToday = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: "오늘" })); });
+
+test("오늘 버튼: 다른 날짜에서 오늘 날짜와 현재 시각으로 바꾼다", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    at("2026-12-19T07:30:00+09:00");
+    const input = await open();
+    await set(input, "2026-12-01");
+    at("2026-12-19T09:15:00+09:00");
+    await clickToday();
+    expect(input).toHaveValue("2026-12-19");
+    expect(screen.getByLabelText("먹은 시각")).toHaveValue("2026-12-19T09:15");
+  } finally { vi.useRealTimers(); }
+});
+
+test("오늘 버튼: 이미 오늘이면 직접 고친 시각만 현재로 바꾸고 입력한 항목은 남긴다", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    at("2026-12-19T07:30:00+09:00");
+    await open();
+    fireEvent.change(screen.getByLabelText("먹은 시각"), { target: { value: "2026-12-18T06:00" } });
+    fireEvent.change(screen.getByLabelText("이름"), { target: { value: "두유" } });
+    fireEvent.click(screen.getByRole("button", { name: "추가" }));
+    at("2026-12-19T09:15:00+09:00");
+    await clickToday();
+    expect(screen.getByLabelText("먹은 시각")).toHaveValue("2026-12-19T09:15");
+    expect(screen.getByText("두유")).toBeInTheDocument();
+  } finally { vi.useRealTimers(); }
+});
+
+test("오늘 버튼: 체중 폼의 날짜와 시각도 현재로 바꾼다", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    at("2026-12-19T07:30:00+09:00");
+    await open();
+    await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "체중" })); });
+    const date = screen.getAllByLabelText("날짜")[1];
+    fireEvent.change(date, { target: { value: "2026-12-10" } });
+    fireEvent.change(screen.getByLabelText("시각"), { target: { value: "06:00" } });
+    at("2026-12-19T09:15:00+09:00");
+    await clickToday();
+    expect(date).toHaveValue("2026-12-19");
+    expect(screen.getByLabelText("시각")).toHaveValue("09:15");
+  } finally { vi.useRealTimers(); }
+});

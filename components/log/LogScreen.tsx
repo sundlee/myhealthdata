@@ -26,6 +26,8 @@ export default function LogScreen() {
   const [date, setDate] = useState(() => kstDate(Date.now() + KST_MS));
   // 시작일 전 날짜는 이동하지 않고 입력 칸에만 둔다. 연도를 치는 중간값(0002년 등)이 지워지지 않게 한다.
   const [earlyDate, setEarlyDate] = useState<string | null>(null);
+  // 오늘 버튼을 누른 횟수. 바뀌면 폼이 시각을 현재로 되돌린다.
+  const [nowTick, setNowTick] = useState(0);
   const stepGuard = useStepGuard();
   // 날짜를 오늘로 둔 채 자정이 지나면, 탭이 다시 보일 때 새 오늘로 옮긴다.
   const onToday = useRef(true);
@@ -113,6 +115,7 @@ export default function LogScreen() {
     if (d < LOG_START) { setEarlyDate(d); return; }
     setEarlyDate(null); setEditing(null); onToday.current = d === today(); setDate(d);
   };
+  const goToday = () => { changeDate(today()); setNowTick((n) => n + 1); };
   const leaveDate = () => { if (earlyDate) { setEarlyDate(null); toast(LOG_START_MSG); } };
 
   const edit = editing && editing.type === tab ? editing : null;
@@ -125,6 +128,7 @@ export default function LogScreen() {
           onKeyDown={stepGuard.onKeyDown}
           onChange={(e) => e.target.value && !stepGuard.blocked(earlyDate ?? date, e.target.value) && changeDate(e.target.value)} onBlur={leaveDate} />
         <button type="button" className="btn" aria-label="다음날" onClick={() => changeDate(shift(date, 1))}>›</button>
+        <button type="button" className="btn" onClick={goToday}>오늘</button>
       </div>
 
       <div className="filters" role="tablist">
@@ -137,11 +141,11 @@ export default function LogScreen() {
       {loadError && <div role="alert" className="lf-err">기록을 불러오지 못했습니다: {loadError}</div>}
 
       {tab === "weight" ? (
-        <WeightForm key={edit?.id ?? `new-${date}-${weightSaves}`} save={saveW} day={date} lastKg={lastKg}
+        <WeightForm key={edit?.id ?? `new-${date}-${weightSaves}`} save={saveW} day={date} nowTick={nowTick} lastKg={lastKg}
           initial={edit?.weight ? { id: edit.id, weight: edit.weight } : undefined}
           onSaved={edit ? done : weightDone} onDelete={async (id) => { await withAuth(sb, () => deleteWeight(sb, id)); removed(); }} />
       ) : (
-        <MealForm key={`${tab}-${edit?.id ?? `new-${date}`}`} kind={tab} save={saveM} day={date}
+        <MealForm key={`${tab}-${edit?.id ?? `new-${date}`}`} kind={tab} save={saveM} day={date} nowTick={nowTick}
           names={history.names} frequent={history.frequent[tab]}
           initial={edit?.meal ? { id: edit.id, draft: edit.meal } : undefined}
           onSaved={done} onDelete={async (id) => { await withAuth(sb, () => deleteMeal(sb, id)); removed(); }} />

@@ -170,3 +170,14 @@ test("화살표 키로 시각이 비워지지 않는다", () => {
   fireEvent.change(input, { target: { value: "" } });
   expect(input).toHaveValue("2026-11-13T08:00");
 });
+
+test("메모는 여러 줄로 입력하고 줄바꿈을 그대로 저장한다", async () => {
+  const save = vi.fn().mockResolvedValue("m1");
+  render(<MealForm kind="meal" save={save} names={[]} frequent={[]} initial={draftOf()} />);
+  const memo = screen.getByLabelText("메모");
+  expect(memo.tagName).toBe("TEXTAREA");
+  fireEvent.change(memo, { target: { value: "첫 줄\n둘째 줄" } });
+  fireEvent.click(screen.getByRole("button", { name: "수정 저장" }));
+  await vi.waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls[0][0].note).toBe("첫 줄\n둘째 줄");
+});

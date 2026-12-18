@@ -11,6 +11,8 @@ export interface WeightFormProps {
   save: (w: WeightIn, id?: string) => Promise<string>;
   /** 목록에서 고른 날짜(YYYY-MM-DD). */
   day?: string;
+  /** 값이 바뀌면 직접 고친 시각을 버리고 현재로 되돌린다(오늘 버튼). */
+  nowTick?: number;
   initial?: { id: string; weight: WeightIn };
   /** 가장 최근 체중. 새 기록 폼의 체중 칸을 이 값으로 미리 채운다. */
   lastKg?: number | null;
@@ -18,7 +20,7 @@ export interface WeightFormProps {
   onDelete?: (id: string) => Promise<void>;
 }
 
-export default function WeightForm({ save, day, initial, lastKg, onSaved, onDelete }: WeightFormProps) {
+export default function WeightForm({ save, day, nowTick, initial, lastKg, onSaved, onDelete }: WeightFormProps) {
   const nowIso = () => new Date(Date.now() + KST_MS).toISOString();
   const [date, setDate] = useState(initial?.weight.date ?? day ?? nowIso().slice(0, 10));
   const [time, setTime] = useState(initial ? (initial.weight.time ?? "") : nowIso().slice(11, 16));
@@ -35,6 +37,12 @@ export default function WeightForm({ save, day, initial, lastKg, onSaved, onDele
     window.addEventListener("focus", refresh);
     return () => { document.removeEventListener("visibilitychange", refresh); window.removeEventListener("focus", refresh); };
   }, [initial, day]);
+  useEffect(() => {
+    if (initial || !nowTick) return;
+    touched.current = false;
+    setDate(day ?? nowIso().slice(0, 10));
+    setTime(nowIso().slice(11, 16));
+  }, [nowTick, initial, day]);
   const stepGuard = useStepGuard();
   const [kg, setKg] = useState(initial ? String(initial.weight.kg) : lastKg != null ? String(lastKg) : "");
   // 체중 칸을 직접 고치기 전까지 최근 체중이 늦게 도착해도 채운다.

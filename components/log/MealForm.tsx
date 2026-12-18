@@ -15,6 +15,8 @@ export interface MealFormProps {
   frequent: { name: string; amount: string | null }[];
   /** 목록에서 고른 날짜(YYYY-MM-DD). 오늘이 아니면 시각 기본값을 그날 현재 시:분으로 한다. */
   day?: string;
+  /** 값이 바뀌면 직접 고친 시각을 버리고 현재로 되돌린다(오늘 버튼). */
+  nowTick?: number;
   initial?: { id: string; draft: MealDraft };
   onSaved?: () => void;
   onDelete?: (id: string) => Promise<void>;
@@ -27,7 +29,7 @@ export function defaultTime(day?: string): string {
   return day && day !== now.slice(0, 10) ? `${day}T${now.slice(11)}` : now;
 }
 
-export default function MealForm({ kind, save, names, frequent, day, initial, onSaved, onDelete }: MealFormProps) {
+export default function MealForm({ kind, save, names, frequent, day, nowTick, initial, onSaved, onDelete }: MealFormProps) {
   const [time, setTime] = useState(() => (initial ? toInput(initial.draft.eatenAt) : defaultTime(day)));
   // 사용자가 시각을 직접 고치기 전까지는 탭이 다시 보이거나 포커스를 받을 때 기본 시각을 현재로 갱신한다.
   const touched = useRef(false);
@@ -38,6 +40,11 @@ export default function MealForm({ kind, save, names, frequent, day, initial, on
     window.addEventListener("focus", refresh);
     return () => { document.removeEventListener("visibilitychange", refresh); window.removeEventListener("focus", refresh); };
   }, [initial, day]);
+  useEffect(() => {
+    if (initial || !nowTick) return;
+    touched.current = false;
+    setTime(defaultTime(day));
+  }, [nowTick, initial, day]);
   const stepGuard = useStepGuard();
   const [items, setItems] = useState<Item[]>(() => initial?.draft.items.map((i) => ({ ...i })) ?? []);
   const [note, setNote] = useState(initial?.draft.note ?? "");
@@ -151,7 +158,7 @@ export default function MealForm({ kind, save, names, frequent, day, initial, on
 
       <label className="lf">
         <span>메모</span>
-        <input value={note} onChange={(e) => setNote(e.target.value)} />
+        <textarea rows={4} value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
 
       {tooEarly && <div role="alert" className="lf-err">{LOG_START_MSG}</div>}
