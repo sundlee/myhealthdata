@@ -1,5 +1,6 @@
 "use client";
 
+import { Fragment } from "react";
 import type { DayEntry } from "../../lib/data/log";
 
 const TYPE_LABEL = { meal: "식사", supplement: "약·영양제", weight: "체중" } as const;
@@ -17,7 +18,11 @@ export default function DayList({ entries, selectedId, onSelect }: {
           <button type="button" aria-current={e.id === selectedId ? "true" : undefined} onClick={() => onSelect(e)}>
             <span className="t">{e.time || "--:--"}</span>
             <span className="k">{TYPE_LABEL[e.type]}</span>
-            <span className="x">{e.text}</span>
+            <span className="x">{e.text}{" "}
+              {e.meal?.tags && e.meal.tags.length > 0 && (
+                <span className="tags">{e.meal.tags.map((t) => <Fragment key={t}><span className="tg">#{t}</span>{" "}</Fragment>)}</span>
+              )}
+            </span>
           </button>
         </li>
       ))}

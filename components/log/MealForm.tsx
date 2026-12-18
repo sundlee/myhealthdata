@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { KST_MS } from "../../lib/db/convert";
 import { isSignedOutError } from "../../lib/supabase/auth-guard";
 import { LOG_START, LOG_START_MSG, suggestNames, type MealDraft } from "../../lib/data/log";
+import { addTags } from "../../lib/core/tags";
+import TagInput from "./TagInput";
 import { useStepGuard } from "./useStepGuard";
 
 type Item = { name: string; amount: string | null };
@@ -48,6 +50,8 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
   const stepGuard = useStepGuard();
   const [items, setItems] = useState<Item[]>(() => initial?.draft.items.map((i) => ({ ...i })) ?? []);
   const [note, setNote] = useState(initial?.draft.note ?? "");
+  const [tags, setTags] = useState<string[]>(() => initial?.draft.tags ?? []);
+  const [tagText, setTagText] = useState("");
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
@@ -74,11 +78,12 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
       const at = !initial && !touched.current ? defaultTime(day) : time;
       await save({
         eatenAt: Date.parse(at + ":00Z"), kind, note: note.trim() || null, items,
+        ...(kind === "meal" ? { tags: addTags(tags, tagText) } : {}),
         ...(initial ? { prevEatenAt: initial.draft.eatenAt } : {}),
       }, initial?.id);
       if (!initial) {
         touched.current = false;
-        setItems([]); setNote(""); setName(""); setAmount(""); setTime(defaultTime(day));
+        setItems([]); setNote(""); setTags([]); setTagText(""); setName(""); setAmount(""); setTime(defaultTime(day));
       }
       onSaved?.();
     } catch (e) {
@@ -155,6 +160,8 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
           </div>
         </>
       )}
+
+      {kind === "meal" && <TagInput tags={tags} onTags={setTags} text={tagText} onText={setTagText} />}
 
       <label className="lf">
         <span>메모</span>

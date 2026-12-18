@@ -56,10 +56,11 @@ Next.js(App Router, TypeScript)와 Supabase로 만든다.
 | --- | --- |
 | `cgm_readings` | 혈당 측정 시각, 혈당 값, 송신기 번호 |
 | `health_daily` | Apple 건강의 날짜, 지표 이름, 값 |
-| `meals` | 식사와 약/영양제 기록. 먹은 시각, 종류, 메모 |
+| `meals` | 식사와 약/영양제 기록. 먹은 시각, 종류, 메모, 태그 |
 | `meal_items` | 식사에 포함된 음식 이름과 양 |
 | `weights` | 체중 기록. 날짜, 시각, kg, 메모 |
 | `day_notes` | 날짜별 메모 |
+| `day_tags` | 날짜별 태그 |
 | `uploads` | 업로드 기록. 종류, 업로드 시각, 행 수, 기간 |
 
 저장하지 않는 것은 다음과 같다.

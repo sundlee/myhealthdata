@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KST_MS, kstDate } from "../../lib/db/convert";
 import {
-  deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadItemHistory, saveMeal, saveWeight,
+  deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadDayTags, loadItemHistory, saveDayTags, saveMeal, saveWeight,
   LOG_START, LOG_START_MSG, type DayEntry,
 } from "../../lib/data/log";
 import { isSignedOutError, withAuth } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
 import DayList from "./DayList";
+import DayTags from "./DayTags";
 import MealForm from "./MealForm";
 import WeightForm from "./WeightForm";
 import { useStepGuard } from "./useStepGuard";
@@ -109,6 +110,14 @@ export default function LogScreen() {
   const saveM = useCallback((d: Parameters<typeof saveMeal>[1], id?: string) => withAuth(sb, () => saveMeal(sb, d, id)), [sb]);
   const saveW = useCallback((w: Parameters<typeof saveWeight>[1], id?: string) => withAuth(sb, () => saveWeight(sb, w, id)), [sb]);
 
+  // 날짜 태그의 읽기와 쓰기를 차례로 한다. 저장이 끝나기 전에 날짜를 옮겼다 돌아와도 옛 태그를 읽지 않는다.
+  const tagQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const inTagOrder = <T,>(fn: () => Promise<T>): Promise<T> => {
+    const p = tagQueue.current.then(() => withAuth(sb, fn));
+    tagQueue.current = p.catch(() => {});
+    return p;
+  };
+
   const pick = (e: DayEntry) => { setEditing(e); setTab(e.type); };
   const changeTab = (t: Tab) => { setEditing(null); setTab(t); };
   const changeDate = (d: string) => {
@@ -130,6 +139,10 @@ export default function LogScreen() {
         <button type="button" className="btn" aria-label="다음날" onClick={() => changeDate(shift(date, 1))}>›</button>
         <button type="button" className="btn" onClick={goToday}>오늘</button>
       </div>
+
+      <DayTags key={date} load={() => inTagOrder(() => loadDayTags(sb, date))}
+        save={(t) => inTagOrder(() => saveDayTags(sb, date, t))}
+        onSaveError={() => toast(`${date} 태그를 저장하지 못했습니다`)} />
 
       <div className="filters" role="tablist">
         {TABS.map((t) => (

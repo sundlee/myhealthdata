@@ -181,3 +181,35 @@ test("메모는 여러 줄로 입력하고 줄바꿈을 그대로 저장한다",
   await vi.waitFor(() => expect(save).toHaveBeenCalled());
   expect(save.mock.calls[0][0].note).toBe("첫 줄\n둘째 줄");
 });
+
+test("식사: 확정한 태그와 아직 입력 중인 태그를 함께 저장하고 칸을 비운다", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn().mockResolvedValue("x");
+  render(<MealForm kind="meal" save={save} names={[]} frequent={[{ name: "두유", amount: "1개" }]} />);
+  await user.click(screen.getByRole("button", { name: "두유" }));
+  await user.type(screen.getByLabelText("태그"), "외식 야식");
+  await user.click(screen.getByRole("button", { name: "저장" }));
+  expect(save.mock.calls[0][0].tags).toEqual(["외식", "야식"]);
+  await vi.waitFor(() => expect(screen.getByLabelText("태그")).toHaveValue(""));
+  expect(screen.queryByText("외식")).toBeNull();
+});
+
+test("식사 수정: 저장된 태그를 보여주고 삭제할 수 있다", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn().mockResolvedValue("m1");
+  const { id, draft } = draftOf();
+  render(<MealForm kind="meal" save={save} names={[]} frequent={[]} initial={{ id, draft: { ...draft, tags: ["외식", "야식"] } }} />);
+  await user.click(screen.getByRole("button", { name: "외식 태그 삭제" }));
+  await user.click(screen.getByRole("button", { name: "수정 저장" }));
+  expect(save.mock.calls[0][0].tags).toEqual(["야식"]);
+});
+
+test("약·영양제에는 태그 칸이 없고 태그를 보내지 않는다", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn().mockResolvedValue("x");
+  render(<MealForm kind="supplement" save={save} names={[]} frequent={[{ name: "유산균", amount: null }]} />);
+  expect(screen.queryByLabelText("태그")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "유산균" }));
+  await user.click(screen.getByRole("button", { name: "저장" }));
+  expect(save.mock.calls[0][0]).not.toHaveProperty("tags");
+});

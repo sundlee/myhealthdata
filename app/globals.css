@@ -140,6 +140,11 @@ footer{margin-top:40px;color:var(--ink2);font-size:12px}
 .lf-items li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,96px) 44px;gap:8px;align-items:center}
 .lf-items .nm{overflow-wrap:anywhere}
 .lf-sugg{display:flex;flex-wrap:wrap;gap:6px}
+.lf-tags{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.lf-tags li{display:flex;align-items:center;max-width:100%;box-sizing:border-box;padding-left:12px;border:1px solid var(--border);border-radius:22px;color:var(--ink);font-size:14px}
+.lf-tags .nm{min-width:0;overflow-wrap:anywhere}
+.lf-tags .btn{flex:none;width:44px;padding:0;border:0;background:none}
+.daytags{margin-top:12px}
 .lf-err{color:var(--bad-ink);font-size:14px}
 .lf-actions{display:flex;gap:8px}
 .lf-actions .btn{flex:1}
@@ -150,3 +155,5 @@ footer{margin-top:40px;color:var(--ink2);font-size:12px}
 .daylist button[aria-current="true"]{font-weight:600}
 .daylist .k{color:var(--ink2);font-size:12px}
 .daylist .x{overflow-wrap:anywhere;font-size:14px}
+.daylist .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.daylist .tg{max-width:100%;box-sizing:border-box;padding:2px 8px;border:1px solid var(--border);border-radius:12px;color:var(--ink);font-size:12px}

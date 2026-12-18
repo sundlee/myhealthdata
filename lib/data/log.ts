@@ -15,6 +15,8 @@ export interface MealDraft {
   kind: "meal" | "supplement";
   note: string | null;
   items: { name: string; amount: string | null }[];
+  /** 없으면 저장된 태그를 건드리지 않는다. */
+  tags?: string[];
   /** 수정할 때 원래 저장돼 있던 시각. 시각을 바꿨을 때만 time_precise를 true로 한다. */
   prevEatenAt?: number;
 }
@@ -51,6 +53,7 @@ export async function saveMeal(sb: SupabaseClient, d: MealDraft, id?: string): P
     const timeChanged = d.prevEatenAt !== undefined && d.prevEatenAt !== d.eatenAt;
     check(await sb.from("meals").update({
       eaten_at: toTimestamptz(d.eatenAt), kind: d.kind, note: d.note, unknown: false,
+      ...(d.tags ? { tags: d.tags } : {}),
       ...(timeChanged ? { time_precise: true } : {}), updated_at: new Date().toISOString(),
     }).eq("id", id));
     check(await sb.from("meal_items").insert(newItems(id)));
@@ -60,6 +63,7 @@ export async function saveMeal(sb: SupabaseClient, d: MealDraft, id?: string): P
 
   const row = check(await sb.from("meals").insert({
     eaten_at: toTimestamptz(d.eatenAt), kind: d.kind, time_precise: true, unknown: false, note: d.note,
+    ...(d.tags ? { tags: d.tags } : {}),
   }).select("id").single()) as { id: string };
   const { error } = await sb.from("meal_items").insert(newItems(row.id));
   if (error) {
@@ -87,6 +91,17 @@ export async function deleteWeight(sb: SupabaseClient, id: string): Promise<void
   check(await sb.from("weights").delete().eq("id", id));
 }
 
+/** 그 날짜(YYYY-MM-DD)에 붙인 태그. 없으면 빈 목록. */
+export async function loadDayTags(sb: SupabaseClient, date: string): Promise<string[]> {
+  const rows = (check(await sb.from("day_tags").select("tags").eq("date", date)) ?? []) as { tags: string[] }[];
+  return rows[0]?.tags ?? [];
+}
+
+export async function saveDayTags(sb: SupabaseClient, date: string, tags: string[]): Promise<void> {
+  if (tags.length === 0) check(await sb.from("day_tags").delete().eq("date", date));
+  else check(await sb.from("day_tags").upsert({ date, tags }, { onConflict: "user_id,date" }));
+}
+
 /** 가장 최근에 측정한 체중(kg). 기록이 없으면 null. */
 export async function latestWeight(sb: SupabaseClient): Promise<number | null> {
   const rows = (check(await sb.from("weights").select("kg, measured_on, measured_time")
@@ -103,7 +118,7 @@ function hhmm(naive: number): string {
 export async function listDay(sb: SupabaseClient, date: string): Promise<DayEntry[]> {
   const startNaive = Date.parse(`${date}T00:00:00Z`);
   const [meals, weights] = await Promise.all([
-    sb.from("meals").select("id, eaten_at, kind, note, meal_items(position, name, amount)")
+    sb.from("meals").select("id, eaten_at, kind, note, tags, meal_items(position, name, amount)")
       .gte("eaten_at", toTimestamptz(startNaive)).lt("eaten_at", toTimestamptz(startNaive + DAY))
       .order("eaten_at").order("position", { referencedTable: "meal_items" }),
     sb.from("weights").select("id, measured_on, measured_time, kg, note").eq("measured_on", date),
@@ -116,7 +131,7 @@ export async function listDay(sb: SupabaseClient, date: string): Promise<DayEntr
     out.push({
       type: m.kind, id: m.id, time: hhmm(eatenAt),
       text: items.map((it) => (it.amount ? `${it.name} ${it.amount}` : it.name)).join(", "),
-      meal: { eatenAt, kind: m.kind, note: m.note, items },
+      meal: { eatenAt, kind: m.kind, note: m.note, items, tags: m.tags },
     });
   }
   for (const w of (check(weights) ?? []) as any[]) {

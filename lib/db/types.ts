@@ -3,7 +3,7 @@ export interface CgmRow { t: string; g: number; transmitter_id: string; transmit
 export interface HealthRow { date: string; metric: string; value: number }
 export interface MealRow {
   id: string; eaten_at: string; kind: "meal" | "supplement"; time_precise: boolean;
-  unknown: boolean; note: string | null; created_at: string; updated_at: string;
+  unknown: boolean; note: string | null; tags: string[]; created_at: string; updated_at: string;
   legacy_key: string | null;
 }
 export interface MealItemRow { id: string; meal_id: string; position: number; name: string; amount: string | null }

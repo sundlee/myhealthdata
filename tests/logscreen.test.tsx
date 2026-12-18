@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import LogScreen from "../components/log/LogScreen";
-import { listDay } from "../lib/data/log";
+import { listDay, loadDayTags, saveDayTags } from "../lib/data/log";
 
 vi.mock("../lib/supabase/client", () => ({ createBrowserSupabase: () => ({}) }));
 vi.mock("../lib/supabase/auth-guard", () => ({
@@ -14,6 +14,8 @@ vi.mock("../lib/data/log", async (original) => ({
   listDay: vi.fn().mockResolvedValue([]),
   loadItemHistory: vi.fn().mockResolvedValue({ names: [], recent: [] }),
   latestWeight: vi.fn().mockResolvedValue(null),
+  loadDayTags: vi.fn().mockResolvedValue([]),
+  saveDayTags: vi.fn().mockResolvedValue(undefined),
 }));
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -108,4 +110,28 @@ test("오늘 버튼: 체중 폼의 날짜와 시각도 현재로 바꾼다", asy
     expect(date).toHaveValue("2026-12-19");
     expect(screen.getByLabelText("시각")).toHaveValue("09:15");
   } finally { vi.useRealTimers(); }
+});
+
+test("날짜 태그: 날짜를 옮기면 그 날의 태그를 보여주고, 추가하면 그 날짜에 저장한다", async () => {
+  vi.mocked(loadDayTags).mockImplementation(async (_sb, d) => (d === "2026-12-01" ? ["여행"] : []));
+  const input = await open();
+  expect(screen.queryByText("여행")).toBeNull();
+  await set(input, "2026-12-01");
+  expect(screen.getByText("여행")).toBeInTheDocument();
+  await act(async () => { fireEvent.change(screen.getByLabelText("날짜 태그"), { target: { value: "회식 " } }); });
+  expect(vi.mocked(saveDayTags).mock.calls.map((c) => c.slice(1))).toEqual([["2026-12-01", ["여행", "회식"]]]);
+});
+
+test("날짜 태그: 저장이 끝나기 전에 날짜를 옮겼다 돌아와도 저장한 뒤의 태그를 읽는다", async () => {
+  const stored: Record<string, string[]> = {};
+  let finish = () => {};
+  vi.mocked(loadDayTags).mockImplementation(async (_sb, d) => stored[d] ?? []);
+  vi.mocked(saveDayTags).mockImplementationOnce((_sb, d, t) => new Promise((r) => { finish = () => { stored[d] = t; r(); }; }));
+  const input = await open();
+  await set(input, "2026-12-01");
+  await act(async () => { fireEvent.change(screen.getByLabelText("날짜 태그"), { target: { value: "회식 " } }); });
+  await set(input, "2026-12-02");
+  await set(input, "2026-12-01");
+  await act(async () => { finish(); });
+  expect(screen.getByText("회식")).toBeInTheDocument();
 });

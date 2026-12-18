@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "vitest";
-import { deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadItemHistory, saveMeal, saveWeight, suggestNames } from "../lib/data/log";
+import { deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadDayTags, loadItemHistory, saveDayTags, saveMeal, saveWeight, suggestNames } from "../lib/data/log";
 import { toTimestamptz } from "../lib/db/convert";
 
 type Row = Record<string, any>;
@@ -28,6 +28,7 @@ function fakeSb(): any {
         select: () => q,
         insert: (p: any) => { mode = "insert"; payload = p; return q; },
         update: (p: any) => { mode = "update"; payload = p; return q; },
+        upsert: (p: any, o: { onConflict: string }) => { mode = "insert"; payload = { ...p, onConflict: o.onConflict }; return q; },
         delete: () => { mode = "delete"; return q; },
         single: () => { single = true; return q; },
         eq: (c: string, v: any) => { rec.push(["eq", c, v]); filters.push(r => r[c] === v); return q; },
@@ -163,7 +164,7 @@ test("체중 삭제는 id로 지운다", async () => {
 test("하루 목록: 시각순, 시각 없는 체중이 먼저, 전체 기록 포함", async () => {
   const t = (s: string) => toTimestamptz(Date.parse(s));
   db.meals.push(
-    { id: "m2", eaten_at: t("2026-12-13T19:00:00Z"), kind: "meal", note: null, meal_items: [{ position: 1, name: "두유", amount: null }, { position: 0, name: "샐러드", amount: "1그릇" }] },
+    { id: "m2", eaten_at: t("2026-12-13T19:00:00Z"), kind: "meal", note: null, tags: ["외식"], meal_items: [{ position: 1, name: "두유", amount: null }, { position: 0, name: "샐러드", amount: "1그릇" }] },
     { id: "m1", eaten_at: t("2026-12-13T08:05:00Z"), kind: "supplement", note: "n", meal_items: [{ position: 0, name: "비타민", amount: null }] },
     { id: "mx", eaten_at: t("2026-12-14T00:00:00Z"), kind: "meal", note: null, meal_items: [] },
     { id: "my", eaten_at: t("2026-12-12T23:59:00Z"), kind: "meal", note: null, meal_items: [] },
@@ -181,7 +182,7 @@ test("하루 목록: 시각순, 시각 없는 체중이 먼저, 전체 기록 �
     ["meal", "m2", "19:00", "샐러드 1그릇, 두유"],
   ]);
   expect(res[1].weight).toEqual({ date: "2026-12-13", time: "07:10", kg: 88, note: "공복" });
-  expect(res[3].meal).toEqual({ eatenAt: Date.parse("2026-12-13T19:00:00Z"), kind: "meal", note: null, items: [{ name: "샐러드", amount: "1그릇" }, { name: "두유", amount: null }] });
+  expect(res[3].meal).toEqual({ eatenAt: Date.parse("2026-12-13T19:00:00Z"), kind: "meal", note: null, items: [{ name: "샐러드", amount: "1그릇" }, { name: "두유", amount: null }], tags: ["외식"] });
 });
 
 test("항목 이력: 이름 2500행을 1000행씩 나눠 읽고, 최근 30일만 recent", async () => {
@@ -234,4 +235,35 @@ test("최근 체중: 날짜·시각이 가장 늦은 기록", async () => {
 
 test("최근 체중: 기록 없으면 null", async () => {
   expect(await latestWeight(fakeSb())).toBeNull();
+});
+
+test("태그: 새 식사와 수정에 저장하고, 없으면 기존 태그를 건드리지 않는다", async () => {
+  db.meals.push({ id: "m1" });
+  const d = { eatenAt: 0, kind: "meal" as const, note: null, items: [{ name: "두유", amount: null }] };
+  await saveMeal(fakeSb(), { ...d, tags: ["외식"] });
+  await saveMeal(fakeSb(), { ...d, tags: [] }, "m1");
+  await saveMeal(fakeSb(), d, "m1");
+  expect(ins.meals[0].tags).toEqual(["외식"]);
+  expect(ups[0].row.tags).toEqual([]);
+  expect(ups[1].row).not.toHaveProperty("tags");
+});
+
+test("날짜 태그: 그 날짜만 읽고, 없으면 빈 목록", async () => {
+  db.day_tags = [{ date: "2026-12-13", tags: ["여행"] }, { date: "2026-12-14", tags: ["회식"] }];
+  expect(await loadDayTags(fakeSb(), "2026-12-13")).toEqual(["여행"]);
+  expect(await loadDayTags(fakeSb(), "2026-12-15")).toEqual([]);
+});
+
+test("날짜 태그: 날짜별로 덮어쓰고, 비우면 행을 지운다", async () => {
+  await saveDayTags(fakeSb(), "2026-12-13", ["여행", "회식"]);
+  expect(ins.day_tags).toEqual([{ date: "2026-12-13", tags: ["여행", "회식"], onConflict: "user_id,date" }]);
+  await saveDayTags(fakeSb(), "2026-12-13", []);
+  expect(dels).toEqual([{ table: "day_tags", filters: [["eq", "date", "2026-12-13"]] }]);
+});
+
+test("날짜 태그: 저장과 조회 오류를 던진다", async () => {
+  failAt = 1;
+  await expect(loadDayTags(fakeSb(), "2026-12-13")).rejects.toThrow("boom");
+  failAt = 2;
+  await expect(saveDayTags(fakeSb(), "2026-12-13", ["여행"])).rejects.toThrow("boom");
 });
