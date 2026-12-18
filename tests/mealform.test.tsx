@@ -139,3 +139,34 @@ test("로그인 화면으로 이동 중(sentinel)이면 오류 문구를 보이�
   await vi.waitFor(() => expect(save).toHaveBeenCalled());
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+test("기록 시작일 전 시각은 안내를 보이고 저장을 막는다", () => {
+  render(<MealForm kind="meal" save={vi.fn()} names={[]} frequent={[]} initial={draftOf()} />);
+  const input = screen.getByLabelText("먹은 시각");
+  expect(input).toHaveAttribute("min", "2026-11-13T00:00");
+  fireEvent.change(input, { target: { value: "2026-11-12T23:59" } });
+  expect(screen.getByRole("button", { name: "수정 저장" })).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent("2026년 11월 13일");
+  fireEvent.change(input, { target: { value: "2026-11-13T00:00" } });
+  expect(screen.getByRole("button", { name: "수정 저장" })).toBeEnabled();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("화살표 키로는 시작일 전 시각으로 바뀌지 않는다", () => {
+  render(<MealForm kind="meal" save={vi.fn()} names={[]} frequent={[]} />);
+  const input = screen.getByLabelText("먹은 시각");
+  fireEvent.change(input, { target: { value: "2026-11-13T08:00" } });
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  fireEvent.change(input, { target: { value: "2026-11-12T08:00" } });
+  expect(input).toHaveValue("2026-11-13T08:00");
+});
+
+test("화살표 키로 시각이 비워지지 않는다", () => {
+  // Chrome은 min이 있는 연도 칸에서 아래 화살표를 누르면 최대 연도로 돌며 값을 비운다.
+  render(<MealForm kind="meal" save={vi.fn()} names={[]} frequent={[]} />);
+  const input = screen.getByLabelText("먹은 시각");
+  fireEvent.change(input, { target: { value: "2026-11-13T08:00" } });
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  fireEvent.change(input, { target: { value: "" } });
+  expect(input).toHaveValue("2026-11-13T08:00");
+});

@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { KST_MS } from "../../lib/db/convert";
 import { isSignedOutError } from "../../lib/supabase/auth-guard";
-import { suggestNames, type MealDraft } from "../../lib/data/log";
+import { LOG_START, LOG_START_MSG, suggestNames, type MealDraft } from "../../lib/data/log";
+import { useStepGuard } from "./useStepGuard";
 
 type Item = { name: string; amount: string | null };
 
@@ -37,6 +38,7 @@ export default function MealForm({ kind, save, names, frequent, day, initial, on
     window.addEventListener("focus", refresh);
     return () => { document.removeEventListener("visibilitychange", refresh); window.removeEventListener("focus", refresh); };
   }, [initial, day]);
+  const stepGuard = useStepGuard();
   const [items, setItems] = useState<Item[]>(() => initial?.draft.items.map((i) => ({ ...i })) ?? []);
   const [note, setNote] = useState(initial?.draft.note ?? "");
   const [name, setName] = useState("");
@@ -56,6 +58,8 @@ export default function MealForm({ kind, save, names, frequent, day, initial, on
 
   const [confirming, setConfirming] = useState(false);
   const timeOk = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(time) && Number.isFinite(Date.parse(time + ":00Z"));
+
+  const tooEarly = timeOk && time.slice(0, 10) < LOG_START;
 
   const submit = async () => {
     setBusy(true); setError(null);
@@ -99,7 +103,8 @@ export default function MealForm({ kind, save, names, frequent, day, initial, on
     <div className="card logform">
       <label className="lf">
         <span>먹은 시각</span>
-        <input type="datetime-local" step={60} value={time} onChange={(e) => { touched.current = true; setTime(e.target.value); }} />
+        <input type="datetime-local" step={60} min={`${LOG_START}T00:00`} value={time} onKeyDown={stepGuard.onKeyDown}
+          onChange={(e) => { if (stepGuard.blocked(time, e.target.value)) return; touched.current = true; setTime(e.target.value); }} />
       </label>
 
       <ul className="lf-items" aria-label={`${label} 항목`}>
@@ -149,10 +154,11 @@ export default function MealForm({ kind, save, names, frequent, day, initial, on
         <input value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
 
+      {tooEarly && <div role="alert" className="lf-err">{LOG_START_MSG}</div>}
       {error && <div role="alert" className="lf-err">{error}</div>}
 
       <div className="lf-actions">
-        <button type="button" className="btn primary" disabled={items.length === 0 || !timeOk || busy} onClick={submit}>
+        <button type="button" className="btn primary" disabled={items.length === 0 || !timeOk || tooEarly || busy} onClick={submit}>
           {initial ? "수정 저장" : "저장"}
         </button>
         {initial && onDelete && (

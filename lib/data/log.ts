@@ -6,6 +6,10 @@ import { fromTimestamptz, toTimestamptz } from "../db/convert";
 const DAY = 86_400_000;
 const PAGE = 1000;
 
+/** 기록 시작일(KST). 기록 화면은 이보다 앞선 날짜를 받지 않는다. */
+export const LOG_START = "2026-11-13";
+export const LOG_START_MSG = "2026년 11월 13일(금)부터 기록할 수 있습니다.";
+
 export interface MealDraft {
   eatenAt: number;
   kind: "meal" | "supplement";

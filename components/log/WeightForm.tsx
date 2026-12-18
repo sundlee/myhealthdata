@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { KST_MS } from "../../lib/db/convert";
 import { isSignedOutError } from "../../lib/supabase/auth-guard";
+import { LOG_START, LOG_START_MSG } from "../../lib/data/log";
 import type { WeightIn } from "../../lib/core/types";
+import { useStepGuard } from "./useStepGuard";
 
 export interface WeightFormProps {
   save: (w: WeightIn, id?: string) => Promise<string>;
@@ -33,6 +35,7 @@ export default function WeightForm({ save, day, initial, lastKg, onSaved, onDele
     window.addEventListener("focus", refresh);
     return () => { document.removeEventListener("visibilitychange", refresh); window.removeEventListener("focus", refresh); };
   }, [initial, day]);
+  const stepGuard = useStepGuard();
   const [kg, setKg] = useState(initial ? String(initial.weight.kg) : lastKg != null ? String(lastKg) : "");
   // 체중 칸을 직접 고치기 전까지 최근 체중이 늦게 도착해도 채운다.
   const kgTouched = useRef(false);
@@ -45,6 +48,8 @@ export default function WeightForm({ save, day, initial, lastKg, onSaved, onDele
 
   const value = Number(kg.replace(",", "."));
   const valid = kg.trim() !== "" && Number.isFinite(value) && value >= 20 && value <= 300;
+
+  const tooEarly = date !== "" && date < LOG_START;
 
   const [confirming, setConfirming] = useState(false);
 
@@ -86,14 +91,16 @@ export default function WeightForm({ save, day, initial, lastKg, onSaved, onDele
   return (
     <div className="card logform">
       <label className="lf"><span>날짜</span>
-        <input type="date" value={date} onChange={(e) => { touched.current = true; setDate(e.target.value); }} /></label>
+        <input type="date" min={LOG_START} value={date} onKeyDown={stepGuard.onKeyDown}
+          onChange={(e) => { if (stepGuard.blocked(date, e.target.value)) return; touched.current = true; setDate(e.target.value); }} /></label>
       <label className="lf"><span>시각</span>
         <input type="time" value={time} onChange={(e) => { touched.current = true; setTime(e.target.value); }} /></label>
       <label className="lf"><span>체중 (kg)</span>
         <input inputMode="decimal" value={kg} onChange={(e) => { kgTouched.current = true; setKg(e.target.value); }} placeholder="20~300" /></label>
+      {tooEarly && <div role="alert" className="lf-err">{LOG_START_MSG}</div>}
       {error && <div role="alert" className="lf-err">{error}</div>}
       <div className="lf-actions">
-        <button type="button" className="btn primary" disabled={!valid || busy || !date}
+        <button type="button" className="btn primary" disabled={!valid || busy || !date || tooEarly}
           onClick={submit}>
           {initial ? "수정 저장" : "저장"}
         </button>

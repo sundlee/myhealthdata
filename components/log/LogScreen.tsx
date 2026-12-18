@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KST_MS, kstDate } from "../../lib/db/convert";
 import {
-  deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadItemHistory, saveMeal, saveWeight, type DayEntry,
+  deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadItemHistory, saveMeal, saveWeight,
+  LOG_START, LOG_START_MSG, type DayEntry,
 } from "../../lib/data/log";
 import { isSignedOutError, withAuth } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
 import DayList from "./DayList";
 import MealForm from "./MealForm";
 import WeightForm from "./WeightForm";
+import { useStepGuard } from "./useStepGuard";
 
 type Tab = "meal" | "supplement" | "weight";
 const TABS: { id: Tab; label: string }[] = [
@@ -22,6 +24,9 @@ const shift = (date: string, days: number) => kstDate(Date.parse(`${date}T00:00:
 export default function LogScreen() {
   const sb = useMemo(() => createBrowserSupabase(), []);
   const [date, setDate] = useState(() => kstDate(Date.now() + KST_MS));
+  // 시작일 전 날짜는 이동하지 않고 입력 칸에만 둔다. 연도를 치는 중간값(0002년 등)이 지워지지 않게 한다.
+  const [earlyDate, setEarlyDate] = useState<string | null>(null);
+  const stepGuard = useStepGuard();
   // 날짜를 오늘로 둔 채 자정이 지나면, 탭이 다시 보일 때 새 오늘로 옮긴다.
   const onToday = useRef(true);
   const today = () => kstDate(Date.now() + KST_MS);
@@ -104,15 +109,21 @@ export default function LogScreen() {
 
   const pick = (e: DayEntry) => { setEditing(e); setTab(e.type); };
   const changeTab = (t: Tab) => { setEditing(null); setTab(t); };
-  const changeDate = (d: string) => { setEditing(null); onToday.current = d === today(); setDate(d); };
+  const changeDate = (d: string) => {
+    if (d < LOG_START) { setEarlyDate(d); return; }
+    setEarlyDate(null); setEditing(null); onToday.current = d === today(); setDate(d);
+  };
+  const leaveDate = () => { if (earlyDate) { setEarlyDate(null); toast(LOG_START_MSG); } };
 
   const edit = editing && editing.type === tab ? editing : null;
 
   return (
     <main className="logscreen">
       <div className="datenav">
-        <button type="button" className="btn" aria-label="전날" onClick={() => changeDate(shift(date, -1))}>‹</button>
-        <input type="date" aria-label="날짜" value={date} onChange={(e) => e.target.value && changeDate(e.target.value)} />
+        <button type="button" className="btn" aria-label="전날" disabled={date <= LOG_START} onClick={() => changeDate(shift(date, -1))}>‹</button>
+        <input type="date" aria-label="날짜" min={LOG_START} value={earlyDate ?? date}
+          onKeyDown={stepGuard.onKeyDown}
+          onChange={(e) => e.target.value && !stepGuard.blocked(earlyDate ?? date, e.target.value) && changeDate(e.target.value)} onBlur={leaveDate} />
         <button type="button" className="btn" aria-label="다음날" onClick={() => changeDate(shift(date, 1))}>›</button>
       </div>
 
