@@ -74,7 +74,7 @@ export async function deleteMeal(sb: SupabaseClient, id: string): Promise<void> 
 }
 
 export async function saveWeight(sb: SupabaseClient, w: WeightIn, id?: string): Promise<string> {
-  const row = { measured_on: w.date, measured_time: w.time, kg: w.kg };
+  const row = { measured_on: w.date, measured_time: w.time, kg: w.kg, note: w.note ?? null };
   if (id) {
     check(await sb.from("weights").update(row).eq("id", id));
     return id;
@@ -106,7 +106,7 @@ export async function listDay(sb: SupabaseClient, date: string): Promise<DayEntr
     sb.from("meals").select("id, eaten_at, kind, note, meal_items(position, name, amount)")
       .gte("eaten_at", toTimestamptz(startNaive)).lt("eaten_at", toTimestamptz(startNaive + DAY))
       .order("eaten_at").order("position", { referencedTable: "meal_items" }),
-    sb.from("weights").select("id, measured_on, measured_time, kg").eq("measured_on", date),
+    sb.from("weights").select("id, measured_on, measured_time, kg, note").eq("measured_on", date),
   ]);
   const out: DayEntry[] = [];
   for (const m of (check(meals) ?? []) as any[]) {
@@ -122,7 +122,7 @@ export async function listDay(sb: SupabaseClient, date: string): Promise<DayEntr
   for (const w of (check(weights) ?? []) as any[]) {
     const time = w.measured_time ? String(w.measured_time).slice(0, 5) : null;
     const kg = Number(w.kg);
-    out.push({ type: "weight", id: w.id, time: time ?? "", text: `체중 ${kg.toFixed(1)}kg`, weight: { date: w.measured_on, time, kg } });
+    out.push({ type: "weight", id: w.id, time: time ?? "", text: `체중 ${kg.toFixed(1)}kg`, weight: { date: w.measured_on, time, kg, note: w.note } });
   }
   return out.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
 }

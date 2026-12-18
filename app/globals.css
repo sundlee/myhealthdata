@@ -131,6 +131,9 @@ footer{margin-top:40px;color:var(--ink2);font-size:12px}
 .datenav .btn{padding:0}
 .logform{display:flex;flex-direction:column;gap:10px}
 .lf{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink2);min-width:0}
+.lf-step{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px}
+.lf-step .btn{padding:0;font-size:20px}
+.lf-step input{text-align:center}
 .lf-add{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:end}
 .lf-items,.daylist{list-style:none;margin:0;padding:0}
 .lf-items{display:flex;flex-direction:column;gap:6px}

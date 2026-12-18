@@ -143,11 +143,11 @@ test("새 식사의 항목 입력이 실패하면 방금 만든 식사 행을 �
 
 test("체중 저장: 시각 있음/없음, 수정", async () => {
   db.weights.push({ id: "w1" });
-  await saveWeight(fakeSb(), { date: "2026-12-13", time: "07:10", kg: 88.2 });
+  await saveWeight(fakeSb(), { date: "2026-12-13", time: "07:10", kg: 88.2, note: "공복" });
   await saveWeight(fakeSb(), { date: "2026-12-13", time: null, kg: 88 }, "w1");
-  expect(ins.weights[0]).toEqual({ measured_on: "2026-12-13", measured_time: "07:10", kg: 88.2 });
+  expect(ins.weights[0]).toEqual({ measured_on: "2026-12-13", measured_time: "07:10", kg: 88.2, note: "공복" });
   expect(ups[0].filters).toEqual([["eq", "id", "w1"]]);
-  expect(ups[0]).toMatchObject({ table: "weights", id: "w1", row: { measured_on: "2026-12-13", measured_time: null, kg: 88 } });
+  expect(ups[0]).toMatchObject({ table: "weights", id: "w1", row: { measured_on: "2026-12-13", measured_time: null, kg: 88, note: null } });
 });
 
 test("식사 삭제는 meals 행을 지운다", async () => {
@@ -169,7 +169,7 @@ test("하루 목록: 시각순, 시각 없는 체중이 먼저, 전체 기록 �
     { id: "my", eaten_at: t("2026-12-12T23:59:00Z"), kind: "meal", note: null, meal_items: [] },
   );
   db.weights.push(
-    { id: "w1", measured_on: "2026-12-13", measured_time: "07:10:00", kg: 88 },
+    { id: "w1", measured_on: "2026-12-13", measured_time: "07:10:00", kg: 88, note: "공복" },
     { id: "w0", measured_on: "2026-12-13", measured_time: null, kg: 89.44 },
     { id: "wx", measured_on: "2026-12-12", measured_time: null, kg: 90 },
   );
@@ -180,7 +180,7 @@ test("하루 목록: 시각순, 시각 없는 체중이 먼저, 전체 기록 �
     ["supplement", "m1", "08:05", "비타민"],
     ["meal", "m2", "19:00", "샐러드 1그릇, 두유"],
   ]);
-  expect(res[1].weight).toEqual({ date: "2026-12-13", time: "07:10", kg: 88 });
+  expect(res[1].weight).toEqual({ date: "2026-12-13", time: "07:10", kg: 88, note: "공복" });
   expect(res[3].meal).toEqual({ eatenAt: Date.parse("2026-12-13T19:00:00Z"), kind: "meal", note: null, items: [{ name: "샐러드", amount: "1그릇" }, { name: "두유", amount: null }] });
 });
 

@@ -8,7 +8,7 @@ export interface MealRow {
 }
 export interface MealItemRow { id: string; meal_id: string; position: number; name: string; amount: string | null }
 export interface WeightRow {
-  id: string; measured_on: string; measured_time: string | null; kg: number; legacy_key: string | null;
+  id: string; measured_on: string; measured_time: string | null; kg: number; note: string | null; legacy_key: string | null;
 }
 export interface DayNoteRow { date: string; note: string }
 export interface UploadRow {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { KST_MS } from "../../lib/db/convert";
 import { isSignedOutError } from "../../lib/supabase/auth-guard";
 import { LOG_START, LOG_START_MSG } from "../../lib/data/log";
@@ -51,11 +51,26 @@ export default function WeightForm({ save, day, nowTick, initial, lastKg, onSave
     if (initial || kgTouched.current || lastKg == null) return;
     setKg(String(lastKg));
   }, [initial, lastKg]);
+  const [note, setNote] = useState(initial?.weight.note ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const value = Number(kg.replace(",", "."));
   const valid = kg.trim() !== "" && Number.isFinite(value) && value >= 20 && value <= 300;
+
+  const kgId = useId();
+  /** 0.1kg 단위로 옮긴 값. 지금 값이 없거나 범위를 벗어나면 null. 소수 오차를 피하려고 0.1kg를 1로 센다. */
+  const stepped = (tenths: 1 | -1) => {
+    const next = (Math.round(value * 10) + tenths) / 10;
+    return valid && next >= 20 && next <= 300 ? next.toFixed(1) : null;
+  };
+  const stepButton = (tenths: 1 | -1, label: string, sign: string) => {
+    const next = stepped(tenths);
+    return (
+      <button type="button" className="btn" aria-label={label} disabled={next === null}
+        onClick={() => { if (next !== null) { kgTouched.current = true; setKg(next); } }}>{sign}</button>
+    );
+  };
 
   const tooEarly = date !== "" && date < LOG_START;
 
@@ -67,9 +82,9 @@ export default function WeightForm({ save, day, nowTick, initial, lastKg, onSave
       const fresh = !initial && !touched.current;
       await save({
         date: fresh && !day ? nowIso().slice(0, 10) : date,
-        time: (fresh ? nowIso().slice(11, 16) : time) || null, kg: value,
+        time: (fresh ? nowIso().slice(11, 16) : time) || null, kg: value, note: note.trim() || null,
       }, initial?.id);
-      if (!initial) { touched.current = false; setKg(""); setTime(nowIso().slice(11, 16)); }
+      if (!initial) { touched.current = false; setKg(""); setNote(""); setTime(nowIso().slice(11, 16)); }
       onSaved?.();
     } catch (e) {
       if (isSignedOutError(e)) return;
@@ -103,8 +118,14 @@ export default function WeightForm({ save, day, nowTick, initial, lastKg, onSave
           onChange={(e) => { if (stepGuard.blocked(date, e.target.value)) return; touched.current = true; setDate(e.target.value); }} /></label>
       <label className="lf"><span>시각</span>
         <input type="time" value={time} onChange={(e) => { touched.current = true; setTime(e.target.value); }} /></label>
-      <label className="lf"><span>체중 (kg)</span>
-        <input inputMode="decimal" value={kg} onChange={(e) => { kgTouched.current = true; setKg(e.target.value); }} placeholder="20~300" /></label>
+      <div className="lf"><label htmlFor={kgId}>체중 (kg)</label>
+        <div className="lf-step">
+          {stepButton(-1, "0.1kg 줄이기", "−")}
+          <input id={kgId} inputMode="decimal" value={kg} onChange={(e) => { kgTouched.current = true; setKg(e.target.value); }} placeholder="20~300" />
+          {stepButton(1, "0.1kg 늘리기", "+")}
+        </div></div>
+      <label className="lf"><span>메모</span>
+        <textarea rows={4} value={note} onChange={(e) => setNote(e.target.value)} /></label>
       {tooEarly && <div role="alert" className="lf-err">{LOG_START_MSG}</div>}
       {error && <div role="alert" className="lf-err">{error}</div>}
       <div className="lf-actions">
