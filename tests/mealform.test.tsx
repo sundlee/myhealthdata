@@ -213,3 +213,44 @@ test("약·영양제에는 태그 칸이 없고 태그를 보내지 않는다", 
   await user.click(screen.getByRole("button", { name: "저장" }));
   expect(save.mock.calls[0][0]).not.toHaveProperty("tags");
 });
+
+test("식사 북마크: 켜서 저장하고, 저장한 뒤에는 꺼진다", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn().mockResolvedValue("x");
+  render(<MealForm kind="meal" save={save} names={[]} frequent={[{ name: "두유", amount: "1개" }]} />);
+  const bookmark = screen.getByRole("button", { name: "북마크" });
+  expect(bookmark).toHaveAttribute("aria-pressed", "false");
+  await user.click(bookmark);
+  expect(bookmark).toHaveAttribute("aria-pressed", "true");
+  await user.click(screen.getByRole("button", { name: "두유" }));
+  await user.click(screen.getByRole("button", { name: "저장" }));
+  expect(save.mock.calls[0][0].bookmarked).toBe(true);
+  await vi.waitFor(() => expect(bookmark).toHaveAttribute("aria-pressed", "false"));
+});
+
+test("식사 수정: 저장된 북마크를 보여주고 해제할 수 있다", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn().mockResolvedValue("m1");
+  const { id, draft } = draftOf();
+  render(<MealForm kind="meal" save={save} names={[]} frequent={[]} initial={{ id, draft: { ...draft, bookmarked: true } }} />);
+  const bookmark = screen.getByRole("button", { name: "북마크" });
+  expect(bookmark).toHaveAttribute("aria-pressed", "true");
+  await user.click(bookmark);
+  await user.click(screen.getByRole("button", { name: "수정 저장" }));
+  expect(save.mock.calls[0][0].bookmarked).toBe(false);
+});
+
+test("약·영양제에는 북마크 버튼이 없고 값을 보내지 않는다", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn().mockResolvedValue("x");
+  render(<MealForm kind="supplement" save={save} names={[]} frequent={[{ name: "유산균", amount: null }]} />);
+  expect(screen.queryByRole("button", { name: "북마크" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "유산균" }));
+  await user.click(screen.getByRole("button", { name: "저장" }));
+  expect(save.mock.calls[0][0]).not.toHaveProperty("bookmarked");
+});
+
+test("북마크 버튼은 먹은 시각 바로 아래에 있다", () => {
+  render(<MealForm kind="meal" save={vi.fn()} names={[]} frequent={[]} />);
+  expect(screen.getByLabelText("먹은 시각").closest("label")!.nextElementSibling).toBe(screen.getByRole("button", { name: "북마크" }));
+});

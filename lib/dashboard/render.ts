@@ -72,6 +72,7 @@ const DASH_HTML = `
     <span><i class="ln" style="background:var(--s1)"></i>통계에 포함</span>
     <span><i class="ln" style="background:var(--ink2)"></i>센서 교체 직후 (통계에서 제외)</span>
     <span><i class="ln" style="background:var(--s2)"></i>식사</span>
+    <span><i class="ln" style="background:var(--bm);height:3px"></i>북마크한 식사</span>
   </div>
   <div class="chart" id="trace"></div>
 </div>
@@ -327,11 +328,11 @@ function chart(id: string, o: ChartOpts) {
   for (const mk of o.markers || []) {
     const x = sx(tms(mk.t));
     if (x < m.l || x > m.l + pw) continue;
-    el("line", { x1: x, x2: x, y1: m.t, y2: m.t + ph, stroke: css("--s2"), "stroke-width": 1.5, ...(mk.precise ? {} : { "stroke-dasharray": "3 3" }), "pointer-events": "none" }, svg);
+    el("line", { x1: x, x2: x, y1: m.t, y2: m.t + ph, stroke: css(mk.bookmarked ? "--bm" : "--s2"), "stroke-width": mk.bookmarked ? 3 : 1.5, ...(mk.precise ? {} : { "stroke-dasharray": "3 3" }), "pointer-events": "none" }, svg);
     const target = el("line", { x1: x, x2: x, y1: m.t, y2: m.t + ph, stroke: "transparent", "stroke-width": 10, style: "cursor:pointer" }, svg);
     const show = () => {
       cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden");
-      tip.innerHTML = `${mk.t.replace("T", " ")}<br>식사: ${esc(mk.label)}`; tip.style.display = "block";
+      tip.innerHTML = `${mk.t.replace("T", " ")}<br>${mk.bookmarked ? "북마크한 식사" : "식사"}: ${esc(mk.label)}`; tip.style.display = "block";
       const rect = svg.getBoundingClientRect(), scale = rect.width / W, tw = tip.offsetWidth;
       let left = x * scale + 12; if (left + tw > rect.width) left = x * scale - tw - 12;
       tip.style.left = Math.max(0, left) + "px"; tip.style.top = (m.t * scale) + "px";

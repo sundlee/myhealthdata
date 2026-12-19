@@ -20,7 +20,7 @@ function curve(): Flagged[] {
 
 function meal(id: string, at: string, names: string[], over: Partial<MealIn> = {}): MealIn {
   return {
-    id, eatenAt: ms(at), kind: "meal", timePrecise: true, unknown: false, note: null,
+    id, eatenAt: ms(at), kind: "meal", timePrecise: true, unknown: false, note: null, bookmarked: false,
     items: names.map((name) => ({ name, amount: null })), ...over,
   };
 }

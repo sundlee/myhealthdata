@@ -5,6 +5,7 @@ import { KST_MS } from "../../lib/db/convert";
 import { isSignedOutError } from "../../lib/supabase/auth-guard";
 import { LOG_START, LOG_START_MSG, suggestNames, type MealDraft } from "../../lib/data/log";
 import { addTags } from "../../lib/core/tags";
+import BookmarkIcon from "./BookmarkIcon";
 import TagInput from "./TagInput";
 import { useStepGuard } from "./useStepGuard";
 
@@ -51,6 +52,7 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
   const [items, setItems] = useState<Item[]>(() => initial?.draft.items.map((i) => ({ ...i })) ?? []);
   const [note, setNote] = useState(initial?.draft.note ?? "");
   const [tags, setTags] = useState<string[]>(() => initial?.draft.tags ?? []);
+  const [bookmarked, setBookmarked] = useState(initial?.draft.bookmarked ?? false);
   const [tagText, setTagText] = useState("");
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -78,12 +80,12 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
       const at = !initial && !touched.current ? defaultTime(day) : time;
       await save({
         eatenAt: Date.parse(at + ":00Z"), kind, note: note.trim() || null, items,
-        ...(kind === "meal" ? { tags: addTags(tags, tagText) } : {}),
+        ...(kind === "meal" ? { tags: addTags(tags, tagText), bookmarked } : {}),
         ...(initial ? { prevEatenAt: initial.draft.eatenAt } : {}),
       }, initial?.id);
       if (!initial) {
         touched.current = false;
-        setItems([]); setNote(""); setTags([]); setTagText(""); setName(""); setAmount(""); setTime(defaultTime(day));
+        setItems([]); setNote(""); setTags([]); setTagText(""); setBookmarked(false); setName(""); setAmount(""); setTime(defaultTime(day));
       }
       onSaved?.();
     } catch (e) {
@@ -118,6 +120,12 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
         <input type="datetime-local" step={60} min={`${LOG_START}T00:00`} value={time} onKeyDown={stepGuard.onKeyDown}
           onChange={(e) => { if (stepGuard.blocked(time, e.target.value)) return; touched.current = true; setTime(e.target.value); }} />
       </label>
+
+      {kind === "meal" && (
+        <button type="button" className="btn lf-bm" aria-pressed={bookmarked} onClick={() => setBookmarked((b) => !b)}>
+          <BookmarkIcon filled={bookmarked} size={14} />북마크
+        </button>
+      )}
 
       <ul className="lf-items" aria-label={`${label} 항목`}>
         {items.map((it, i) => (

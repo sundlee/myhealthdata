@@ -88,7 +88,7 @@ test("경계에 걸린 센서는 그 센서의 처음부터 읽는다", async ()
 
 test("식사, 체중, 메모를 시작 날짜 이후만 앱 형식으로 읽는다", async () => {
   db.meals.push(
-    { id: "m1", eaten_at: toTimestamptz(Date.parse("2026-12-04T11:30:00Z")), kind: "meal", time_precise: true, unknown: false, note: null,
+    { id: "m1", eaten_at: toTimestamptz(Date.parse("2026-12-04T11:30:00Z")), kind: "meal", time_precise: true, unknown: false, note: null, bookmarked: true,
       meal_items: [{ position: 1, name: "아메리카노", amount: null }, { position: 0, name: "샐러드", amount: "1그릇" }] },
     { id: "m0", eaten_at: toTimestamptz(Date.parse("2026-09-01T09:00:00Z")), kind: "meal", time_precise: true, unknown: false, note: null, meal_items: [] },
   );
@@ -100,7 +100,7 @@ test("식사, 체중, 메모를 시작 날짜 이후만 앱 형식으로 읽는�
   db.day_notes.push({ date: "2026-12-05", note: "CGM 센서 교체" }, { date: "2026-09-01", note: "옛 메모" });
   const res = await loadWindow(fakeSb(), NOW);
   expect(res.meals).toEqual([{
-    id: "m1", eatenAt: Date.parse("2026-12-04T11:30:00Z"), kind: "meal", timePrecise: true, unknown: false, note: null,
+    id: "m1", eatenAt: Date.parse("2026-12-04T11:30:00Z"), kind: "meal", timePrecise: true, unknown: false, note: null, bookmarked: true,
     items: [{ name: "샐러드", amount: "1그릇" }, { name: "아메리카노", amount: null }],
   }]);
   expect(res.weights).toEqual([{ date: "2026-12-03", time: null, kg: 89.4 }, { date: "2026-12-09", time: "07:10", kg: 88.0 }]);

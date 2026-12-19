@@ -2,6 +2,7 @@
 
 import { Fragment } from "react";
 import type { DayEntry } from "../../lib/data/log";
+import BookmarkIcon from "./BookmarkIcon";
 
 const TYPE_LABEL = { meal: "식사", supplement: "약·영양제", weight: "체중" } as const;
 
@@ -18,7 +19,9 @@ export default function DayList({ entries, selectedId, onSelect }: {
           <button type="button" aria-current={e.id === selectedId ? "true" : undefined} onClick={() => onSelect(e)}>
             <span className="t">{e.time || "--:--"}</span>
             <span className="k">{TYPE_LABEL[e.type]}</span>
-            <span className="x">{e.text}{" "}
+            <span className="x">
+              {e.meal?.bookmarked && <><span className="bm" role="img" aria-label="북마크"><BookmarkIcon filled size={14} /></span>{" "}</>}
+              {e.text}{" "}
               {e.meal?.tags && e.meal.tags.length > 0 && (
                 <span className="tags">{e.meal.tags.map((t) => <Fragment key={t}><span className="tg">#{t}</span>{" "}</Fragment>)}</span>
               )}

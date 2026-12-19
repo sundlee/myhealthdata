@@ -2,7 +2,7 @@
   color-scheme:light;
   --page:#f9f9f9; --surface:#ffffff; --ink:#191919; --ink2:#666666;
   --grid:#e7e7e7; --axis:#c2c2c2; --border:rgba(11,11,11,.10);
-  --s1:#257de0; --s2:#f47230;
+  --s1:#257de0; --s2:#f47230; --bm:#c2267f;
   --vlow:#dc3c3d; --low:#f18a59; --in:#0aac23; --high:#fbb315; --vhigh:#b97a00;
   --good-ink:#006c10; --bad-ink:#b3261e;
 }
@@ -11,7 +11,7 @@
     color-scheme:dark;
     --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c;
     --grid:#303030; --axis:#474747; --border:rgba(255,255,255,.10);
-    --s1:#338ced; --s2:#e76624; --vhigh:#d28e05;
+    --s1:#338ced; --s2:#e76624; --bm:#d9559f; --vhigh:#d28e05;
     --good-ink:#53c556; --bad-ink:#ff8a80;
   }
 }
@@ -19,7 +19,7 @@
   color-scheme:dark;
   --page:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c;
   --grid:#303030; --axis:#474747; --border:rgba(255,255,255,.10);
-  --s1:#338ced; --s2:#e76624; --vhigh:#d28e05;
+  --s1:#338ced; --s2:#e76624; --bm:#d9559f; --vhigh:#d28e05;
   --good-ink:#53c556; --bad-ink:#ff8a80;
 }
 *{box-sizing:border-box}
@@ -144,6 +144,15 @@ footer{margin-top:40px;color:var(--ink2);font-size:12px}
 .lf-tags li{display:flex;align-items:center;max-width:100%;box-sizing:border-box;padding-left:12px;border:1px solid var(--border);border-radius:22px;color:var(--ink);font-size:14px}
 .lf-tags .nm{min-width:0;overflow-wrap:anywhere}
 .lf-tags .btn{flex:none;width:44px;padding:0;border:0;background:none}
+.daylist .bm{color:var(--bm);vertical-align:-2px;display:inline-block;line-height:0}
+/* 북마크 버튼: 오른쪽 끝이 파인 리본 모양. ::before가 테두리, ::after가 속이다.
+   보이는 높이는 28px이고, 누르는 높이는 44px을 유지한다. */
+.logscreen .lf-bm{--edge:var(--axis);--fill:var(--surface);position:relative;isolation:isolate;align-self:flex-start;gap:4px;
+  margin:-8px 0;padding:0 20px 0 8px;font-size:12px;border:0;border-radius:4px;background:none;color:var(--ink2)}
+.lf-bm::before,.lf-bm::after{content:"";position:absolute;z-index:-1;clip-path:polygon(0 0,100% 0,calc(100% - 9px) 50%,100% 100%,0 100%)}
+.lf-bm::before{inset:8px 0;background:var(--edge)}
+.lf-bm::after{inset:9px 2px 9px 1px;background:var(--fill)}
+.logscreen .lf-bm[aria-pressed="true"]{--edge:var(--bm);--fill:var(--bm);color:var(--surface);font-weight:600}
 .daytags{margin-top:12px}
 .lf-err{color:var(--bad-ink);font-size:14px}
 .lf-actions{display:flex;gap:8px}

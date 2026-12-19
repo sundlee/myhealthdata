@@ -8,7 +8,7 @@ Next.js(App Router, TypeScript)와 Supabase로 만든다.
 
 | 주소 | 화면 | 내용 |
 | --- | --- | --- |
-| `/` | 대시보드 | Clarity CSV와 HealthExport JSON을 올린다. 혈당 차트에 식사 시각이 표시된다. 일별 요약에 체중 열이 있다. |
+| `/` | 대시보드 | Clarity CSV와 HealthExport JSON을 올린다. 혈당 차트에 식사 시각이 표시된다. 북마크한 식사는 다른 색이다. 일별 요약에 체중 열이 있다. |
 | `/log` | 기록 | 식사, 약/영양제, 체중을 적는다. 시각은 분 단위다. 휴대폰에서 쓰기 쉽게 만들었다. |
 | `/insights` | 연관성 | 식후 2시간 혈당 상승폭 기준으로 음식 순위를 보여준다. 기간은 최근 90일 또는 덱스콤 G7 센서별이다. |
 
@@ -56,7 +56,7 @@ Next.js(App Router, TypeScript)와 Supabase로 만든다.
 | --- | --- |
 | `cgm_readings` | 혈당 측정 시각, 혈당 값, 송신기 번호 |
 | `health_daily` | Apple 건강의 날짜, 지표 이름, 값 |
-| `meals` | 식사와 약/영양제 기록. 먹은 시각, 종류, 메모, 태그 |
+| `meals` | 식사와 약/영양제 기록. 먹은 시각, 종류, 메모, 태그, 북마크 여부 |
 | `meal_items` | 식사에 포함된 음식 이름과 양 |
 | `weights` | 체중 기록. 날짜, 시각, kg, 메모 |
 | `day_notes` | 날짜별 메모 |

@@ -14,7 +14,7 @@ export interface Loaded {
   notes: Record<string, string>;
 }
 
-type MealWithItems = Pick<MealRow, "id" | "eaten_at" | "kind" | "time_precise" | "unknown" | "note"> & {
+type MealWithItems = Pick<MealRow, "id" | "eaten_at" | "kind" | "time_precise" | "unknown" | "note" | "bookmarked"> & {
   meal_items: Pick<MealItemRow, "position" | "name" | "amount">[] | null;
 };
 
@@ -50,7 +50,7 @@ export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<
 
   const [healthRows, mealRows, weightRows, noteRows, uploadRows] = await Promise.all([
     sb.from("health_daily").select("date, metric, value").gte("date", startDay).then(rows<HealthRow>),
-    sb.from("meals").select("id, eaten_at, kind, time_precise, unknown, note, meal_items(position, name, amount)")
+    sb.from("meals").select("id, eaten_at, kind, time_precise, unknown, note, bookmarked, meal_items(position, name, amount)")
       .gte("eaten_at", startTs).order("eaten_at").then(rows<MealWithItems>),
     sb.from("weights").select("measured_on, measured_time, kg").gte("measured_on", startDay)
       .order("measured_on").then(rows<Pick<WeightRow, "measured_on" | "measured_time" | "kg">>),
@@ -68,6 +68,7 @@ export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<
     timePrecise: m.time_precise,
     unknown: m.unknown,
     note: m.note,
+    bookmarked: m.bookmarked,
     items: (m.meal_items ?? []).slice().sort((a, b) => a.position - b.position)
       .map(it => ({ name: it.name, amount: it.amount })),
   }));

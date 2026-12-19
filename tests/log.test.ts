@@ -164,7 +164,7 @@ test("체중 삭제는 id로 지운다", async () => {
 test("하루 목록: 시각순, 시각 없는 체중이 먼저, 전체 기록 포함", async () => {
   const t = (s: string) => toTimestamptz(Date.parse(s));
   db.meals.push(
-    { id: "m2", eaten_at: t("2026-12-13T19:00:00Z"), kind: "meal", note: null, tags: ["외식"], meal_items: [{ position: 1, name: "두유", amount: null }, { position: 0, name: "샐러드", amount: "1그릇" }] },
+    { id: "m2", eaten_at: t("2026-12-13T19:00:00Z"), kind: "meal", note: null, tags: ["외식"], bookmarked: true, meal_items: [{ position: 1, name: "두유", amount: null }, { position: 0, name: "샐러드", amount: "1그릇" }] },
     { id: "m1", eaten_at: t("2026-12-13T08:05:00Z"), kind: "supplement", note: "n", meal_items: [{ position: 0, name: "비타민", amount: null }] },
     { id: "mx", eaten_at: t("2026-12-14T00:00:00Z"), kind: "meal", note: null, meal_items: [] },
     { id: "my", eaten_at: t("2026-12-12T23:59:00Z"), kind: "meal", note: null, meal_items: [] },
@@ -182,7 +182,7 @@ test("하루 목록: 시각순, 시각 없는 체중이 먼저, 전체 기록 �
     ["meal", "m2", "19:00", "샐러드 1그릇, 두유"],
   ]);
   expect(res[1].weight).toEqual({ date: "2026-12-13", time: "07:10", kg: 88, note: "공복" });
-  expect(res[3].meal).toEqual({ eatenAt: Date.parse("2026-12-13T19:00:00Z"), kind: "meal", note: null, items: [{ name: "샐러드", amount: "1그릇" }, { name: "두유", amount: null }], tags: ["외식"] });
+  expect(res[3].meal).toEqual({ eatenAt: Date.parse("2026-12-13T19:00:00Z"), kind: "meal", note: null, items: [{ name: "샐러드", amount: "1그릇" }, { name: "두유", amount: null }], tags: ["외식"], bookmarked: true });
 });
 
 test("항목 이력: 이름 2500행을 1000행씩 나눠 읽고, 최근 30일만 recent", async () => {
@@ -266,4 +266,15 @@ test("날짜 태그: 저장과 조회 오류를 던진다", async () => {
   await expect(loadDayTags(fakeSb(), "2026-12-13")).rejects.toThrow("boom");
   failAt = 2;
   await expect(saveDayTags(fakeSb(), "2026-12-13", ["여행"])).rejects.toThrow("boom");
+});
+
+test("북마크: 새 식사와 수정에 저장하고, 없으면 기존 값을 건드리지 않는다", async () => {
+  db.meals.push({ id: "m1" });
+  const d = { eatenAt: 0, kind: "meal" as const, note: null, items: [{ name: "두유", amount: null }] };
+  await saveMeal(fakeSb(), { ...d, bookmarked: true });
+  await saveMeal(fakeSb(), { ...d, bookmarked: false }, "m1");
+  await saveMeal(fakeSb(), d, "m1");
+  expect(ins.meals[0].bookmarked).toBe(true);
+  expect(ups[0].row.bookmarked).toBe(false);
+  expect(ups[1].row).not.toHaveProperty("bookmarked");
 });
