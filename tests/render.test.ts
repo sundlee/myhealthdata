@@ -53,3 +53,39 @@ test("혈당 기록: 식사 툴팁 맨 아래에 메모를 적고, 메모가 없
     expect(tip.textContent).not.toContain("메모");
   }
 });
+
+test("BMI: 체중을 잰 날만 점을 찍고, 툴팁에 이어 쓴 체중의 날짜를 적는다", () => {
+  document.documentElement.style.setProperty("--bmi", "green");
+  const root = document.createElement("div");
+  document.body.append(root);
+  renderDashboard(root, payload, { meals: [], weightByDate: { "2026-11-01": 90.25, "2026-11-03": 86.64 }, notes: {} });
+  // "아침 혈당…" 섹션 바로 다음에 BMI 섹션이 따로 있다.
+  const titles = [...root.querySelectorAll("h2")].map(h => h.textContent);
+  expect(titles[titles.indexOf("아침 혈당, 일 평균, 수면 시간") + 1]).toBe("BMI");
+  expect(root.querySelector("#bmi")!.closest(".card")).not.toBe(root.querySelector("#morning")!.closest(".card"));
+  const bmi = root.querySelector("#bmi")!;
+  expect(bmi.querySelectorAll('circle[fill="green"][cx]')).toHaveLength(2);
+  const tipAt = (id: string, share: number) => {
+    const svg = root.querySelector(`#${id} svg`)!;
+    const [, , W, H] = svg.getAttribute("viewBox")!.split(" ").map(Number);
+    svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: W, height: H }) as DOMRect;
+    const hit = svg.querySelector('rect[fill="transparent"]')!;
+    const x = Number(hit.getAttribute("x")) + Number(hit.getAttribute("width")) * share;
+    hit.dispatchEvent(new MouseEvent("pointermove", { clientX: x }));
+    return root.querySelector(`#${id} .tip`)!.textContent!;
+  };
+  // 4일(11/1~11/4) 구간: 날짜마다 폭의 1/4을 차지한다.
+  expect(tipAt("bmi", 0.125)).toBe("2026-11-01BMI 25.0체중 90.3kg");
+  expect(tipAt("bmi", 0.375)).toBe("2026-11-02BMI 25.0체중 90.3kg (2026-11-01 입력)");
+  expect(tipAt("bmi", 0.875)).toBe("2026-11-04BMI 24.0체중 86.6kg (2026-11-03 입력)");
+  expect(tipAt("morning", 0.125)).not.toContain("BMI");
+});
+
+test("BMI: 체중 기록이 없으면 안내를 보이고 그래프를 그리지 않는다", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  renderDashboard(root, payload, { meals: [], weightByDate: {}, notes: {} });
+  expect(root.querySelector("#bmi svg")).toBeNull();
+  expect(root.querySelector("#bmiDesc")!.textContent).toContain("체중 기록이 없습니다");
+  expect(root.querySelector("#morning .tip")).not.toBeNull();
+});

@@ -48,12 +48,16 @@ export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<
     if (page.length < CHUNK) break;
   }
 
-  const [healthRows, mealRows, weightRows, noteRows, uploadRows] = await Promise.all([
+  const [healthRows, mealRows, weightRows, priorWeight, noteRows, uploadRows] = await Promise.all([
     sb.from("health_daily").select("date, metric, value").gte("date", startDay).then(rows<HealthRow>),
     sb.from("meals").select("id, eaten_at, kind, time_precise, unknown, note, bookmarked, meal_items(position, name, amount)")
       .gte("eaten_at", startTs).order("eaten_at").then(rows<MealWithItems>),
     sb.from("weights").select("measured_on, measured_time, kg").gte("measured_on", startDay)
       .order("measured_on").then(rows<Pick<WeightRow, "measured_on" | "measured_time" | "kg">>),
+    // 구간 첫날에 체중이 없을 때 이어 쓸 직전 체중. 같은 날에는 가장 이른 것을 고른다.
+    sb.from("weights").select("measured_on, measured_time, kg").lt("measured_on", startDay)
+      .order("measured_on", { ascending: false }).order("measured_time", { ascending: true, nullsFirst: true }).limit(1)
+      .then(rows<Pick<WeightRow, "measured_on" | "measured_time" | "kg">>),
     sb.from("day_notes").select("date, note").gte("date", startDay).then(rows<DayNoteRow>),
     sb.from("uploads").select("export_day").eq("kind", "health").then(rows<{ export_day: string | null }>),
   ]);
@@ -72,7 +76,7 @@ export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<
     items: (m.meal_items ?? []).slice().sort((a, b) => a.position - b.position)
       .map(it => ({ name: it.name, amount: it.amount })),
   }));
-  const weights: WeightIn[] = weightRows.map(w => ({
+  const weights: WeightIn[] = [...priorWeight, ...weightRows].map(w => ({
     date: w.measured_on, time: w.measured_time ? w.measured_time.slice(0, 5) : null, kg: Number(w.kg),
   }));
   const notes: Record<string, string> = {};

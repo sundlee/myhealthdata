@@ -3,7 +3,7 @@
  * 전역 D, V 대신 renderDashboard의 인자와 이 모듈 안의 상태를 쓴다.
  */
 import type { Payload } from "../core/process";
-import { mealMarkers } from "../core/overlay";
+import { bmiByDay, HEIGHT_CM, mealMarkers } from "../core/overlay";
 import type { MealIn, MealMarker } from "../core/types";
 
 type View = Payload["views"][number];
@@ -53,6 +53,12 @@ const DASH_HTML = `
   <div class="tiles" id="morningTiles"></div>
   <div class="legend" id="morningLegend"></div>
   <div class="chart" id="morning"></div>
+</div>
+
+<h2>BMI</h2>
+<div class="sub" id="bmiDesc"></div>
+<div class="card" id="bmiCard">
+  <div class="chart" id="bmi"></div>
 </div>
 
 <h2>하루 혈당 패턴 (AGP)</h2>
@@ -405,6 +411,11 @@ function renderCharts() {
       `<span><i class="ln" style="background:${MEAN}"></i>일 평균 혈당</span>` +
       (showSleep ? `<span><i class="sw" style="background:${SLEEP};opacity:.35"></i>전날 밤 수면 시간 (오른쪽 축)</span>` : "")
     : "";
+  const dayFrom = v.from.slice(0, 10), dayTo = v.to.slice(0, 10);
+  const a0 = tms(dayFrom + "T00:00"), a1 = tms(dayTo + "T00:00");
+  const sp = (a1 - a0) / 86400000;
+  const dayAxis = { min: a0 - 43200000, max: a1 + 43200000, ticks: dayTicks([a0, a1], sp > 20 ? 7 : sp > 8 ? 2 : 1) };
+  const B = bmiByDay(X!.weightByDate, dayFrom, dayTo);
   if (!MG.length) $("morning").innerHTML = "";
   else {
     const byDate = new Map(MG.map(r => [r.date, r]));
@@ -413,13 +424,11 @@ function renderCharts() {
     const ys = dates.map(k => byDate.get(k)?.value ?? null);
     const means = dates.map(k => dayMean.get(k) ?? null);
     const glucose = [...ys, ...means].filter((y): y is number => y != null);
-    const a0 = tms(v.from.slice(0, 10) + "T00:00"), a1 = tms(v.to.slice(0, 10) + "T00:00");
-    const sp = (a1 - a0) / 86400000;
     const sleepH = dates.map(k => (showSleep && sleep.has(k) ? sleep.get(k)! / 60 : null));
     const maxH = Math.max(12, Math.ceil(Math.max(0, ...sleepH.map(h => h ?? 0)) / 2) * 2);
     chart("morning", {
       label: `${d.morningLabel} 혈당, 일 평균 혈당${showSleep ? ", 수면 시간" : ""}`, h: 220, xs,
-      x: { min: a0 - 43200000, max: a1 + 43200000, ticks: dayTicks([a0, a1], sp > 20 ? 7 : sp > 8 ? 2 : 1) },
+      x: dayAxis,
       y: { min: 40, max: Math.max(200, Math.ceil(Math.max(...glucose) / 50) * 50) },
       ...(showSleep ? {
         bars: {
@@ -437,6 +446,27 @@ function renderCharts() {
           (mv != null ? `<br>일 평균 ${mv} mg/dL` : "") +
           (h != null ? `<br>수면 ${sleepText(h * 60)}` : "");
       },
+    });
+  }
+
+  // BMI
+  const BMI = css("--bmi");
+  $("bmiDesc").textContent = B.length
+    ? `키 ${HEIGHT_CM}cm로 계산합니다. 점은 체중을 입력한 날입니다. 입력하지 않은 날은 앞선 체중을 씁니다.`
+    : "이 구간에 쓸 체중 기록이 없습니다. 체중을 입력하면 BMI를 보여줍니다.";
+  $("bmiCard").hidden = !B.length;
+  if (!B.length) $("bmi").innerHTML = "";
+  else {
+    const vals = B.map(b => b.bmi);
+    chart("bmi", {
+      label: "날짜별 BMI", h: 200, xs: B.map(b => tms(b.date + "T00:00")),
+      x: dayAxis,
+      y: { min: Math.floor((Math.min(...vals) - .2) * 2) / 2, max: Math.ceil((Math.max(...vals) + .2) * 2) / 2 },
+      // 점은 체중을 잰 날에만 찍는다. gap을 하루보다 짧게 두어 점 사이를 잇지 않는다.
+      lines: [{ ys: B.map(b => b.weighedOn === b.date ? b.bmi : null), color: BMI, gap: 1, dots: true },
+              { ys: vals, color: BMI }],
+      tip: i => `${B[i].date}<br>BMI <b>${B[i].bmi.toFixed(1)}</b><br>체중 ${B[i].kg.toFixed(1)}kg` +
+        (B[i].weighedOn === B[i].date ? "" : ` (${B[i].weighedOn} 입력)`),
     });
   }
 

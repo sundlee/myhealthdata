@@ -11,19 +11,19 @@ function fakeSb(): any {
   return {
     from(table: string) {
       const filters: ((r: Row) => boolean)[] = [];
-      let sort: { col: string; asc: boolean } | null = null;
+      const sorts: { col: string; asc: boolean }[] = [];
       let lim: [number, number] | null = null;
       const q: any = {
         select: () => q,
         eq: (c: string, v: any) => { filters.push(r => r[c] === v); return q; },
         gte: (c: string, v: any) => { filters.push(r => r[c] >= v); return q; },
-        order: (col: string, o?: { ascending?: boolean }) => { sort = { col, asc: o?.ascending !== false }; return q; },
+        lt: (c: string, v: any) => { filters.push(r => r[c] < v); return q; },
+        order: (col: string, o?: { ascending?: boolean }) => { sorts.push({ col, asc: o?.ascending !== false }); return q; },
         limit: (n: number) => { lim = [0, n - 1]; return q; },
         range: (a: number, b: number) => { ranges.push({ table, from: a, to: b }); lim = [a, b]; return q; },
         then(res: (v: any) => any, rej?: (e: any) => any) {
           let rows = (db[table] ?? []).filter(r => filters.every(f => f(r)));
-          if (sort) {
-            const { col, asc } = sort;
+          for (const { col, asc } of sorts.slice().reverse()) {
             rows = rows.slice().sort((x, y) => (x[col] < y[col] ? -1 : x[col] > y[col] ? 1 : 0) * (asc ? 1 : -1));
           }
           if (lim) rows = rows.slice(lim[0], lim[1] + 1);
@@ -86,7 +86,7 @@ test("경계에 걸린 센서는 그 센서의 처음부터 읽는다", async ()
   expect(res.readings.map(r => r.t)).toEqual([sensorStart, START + 300000]);
 });
 
-test("식사, 체중, 메모를 시작 날짜 이후만 앱 형식으로 읽는다", async () => {
+test("식사, 메모는 시작 날짜 이후만, 체중은 그 직전 기록 하나까지 앱 형식으로 읽는다", async () => {
   db.meals.push(
     { id: "m1", eaten_at: toTimestamptz(Date.parse("2026-12-04T11:30:00Z")), kind: "meal", time_precise: true, unknown: false, note: null, bookmarked: true,
       meal_items: [{ position: 1, name: "아메리카노", amount: null }, { position: 0, name: "샐러드", amount: "1그릇" }] },
@@ -96,6 +96,7 @@ test("식사, 체중, 메모를 시작 날짜 이후만 앱 형식으로 읽는�
     { measured_on: "2026-12-09", measured_time: "07:10:00", kg: 88.0 },
     { measured_on: "2026-12-03", measured_time: null, kg: 89.4 },
     { measured_on: "2026-09-01", measured_time: null, kg: 90 },
+    { measured_on: "2026-08-31", measured_time: null, kg: 91 },
   );
   db.day_notes.push({ date: "2026-12-05", note: "CGM 센서 교체" }, { date: "2026-09-01", note: "옛 메모" });
   const res = await loadWindow(fakeSb(), NOW);
@@ -103,7 +104,7 @@ test("식사, 체중, 메모를 시작 날짜 이후만 앱 형식으로 읽는�
     id: "m1", eatenAt: Date.parse("2026-12-04T11:30:00Z"), kind: "meal", timePrecise: true, unknown: false, note: null, bookmarked: true,
     items: [{ name: "샐러드", amount: "1그릇" }, { name: "아메리카노", amount: null }],
   }]);
-  expect(res.weights).toEqual([{ date: "2026-12-03", time: null, kg: 89.4 }, { date: "2026-12-09", time: "07:10", kg: 88.0 }]);
+  expect(res.weights).toEqual([{ date: "2026-09-01", time: null, kg: 90 }, { date: "2026-12-03", time: null, kg: 89.4 }, { date: "2026-12-09", time: "07:10", kg: 88.0 }]);
   expect(res.notes).toEqual({ "2026-12-05": "CGM 센서 교체" });
 });
 

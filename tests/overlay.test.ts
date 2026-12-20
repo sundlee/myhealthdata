@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { mealMarkers, weightByDate } from "../lib/core/overlay";
+import { bmiByDay, mealMarkers, weightByDate } from "../lib/core/overlay";
 import type { MealIn } from "../lib/core/types";
 
 const meal = (t: string, kind: MealIn["kind"], names: string[]): MealIn => ({
@@ -29,5 +29,22 @@ describe("overlay", () => {
   test("23:50 식사는 그날 표시", () => {
     const ms = mealMarkers([meal("2026-12-04T23:50", "meal", ["야식"])], "2026-12-04T00:00", "2026-12-04T23:59");
     expect(ms).toEqual([{ t: "2026-12-04T23:50", label: "야식", precise: true, bookmarked: false, note: null }]);
+  });
+});
+
+describe("BMI (키 190cm)", () => {
+  test("체중이 없는 날은 가장 최근의 앞선 체중을 쓴다", () => {
+    const r = bmiByDay({ "2026-12-01": 90.25, "2026-12-04": 86.64 }, "2026-12-01", "2026-12-05");
+    expect(r.map(d => [d.date, +d.bmi.toFixed(2), d.weighedOn])).toEqual([
+      ["2026-12-01", 25, "2026-12-01"], ["2026-12-02", 25, "2026-12-01"], ["2026-12-03", 25, "2026-12-01"],
+      ["2026-12-04", 24, "2026-12-04"], ["2026-12-05", 24, "2026-12-04"],
+    ]);
+  });
+  test("구간이 시작하기 전의 체중도 이어 쓴다", () => {
+    expect(bmiByDay({ "2026-11-20": 90.25 }, "2026-12-01", "2026-12-01")).toEqual([{ date: "2026-12-01", kg: 90.25, bmi: 25, weighedOn: "2026-11-20" }]);
+  });
+  test("첫 체중보다 앞선 날은 넣지 않고, 나중 체중을 거꾸로 쓰지 않는다", () => {
+    expect(bmiByDay({ "2026-12-03": 90.25 }, "2026-12-01", "2026-12-03").map(d => d.date)).toEqual(["2026-12-03"]);
+    expect(bmiByDay({}, "2026-12-01", "2026-12-03")).toEqual([]);
   });
 });
