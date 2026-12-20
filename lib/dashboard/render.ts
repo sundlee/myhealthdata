@@ -330,9 +330,10 @@ function chart(id: string, o: ChartOpts) {
     if (x < m.l || x > m.l + pw) continue;
     el("line", { x1: x, x2: x, y1: m.t, y2: m.t + ph, stroke: css(mk.bookmarked ? "--bm" : "--s2"), "stroke-width": mk.bookmarked ? 3 : 1.5, ...(mk.precise ? {} : { "stroke-dasharray": "3 3" }), "pointer-events": "none" }, svg);
     const target = el("line", { x1: x, x2: x, y1: m.t, y2: m.t + ph, stroke: "transparent", "stroke-width": 10, style: "cursor:pointer" }, svg);
+    const memo = mk.note?.trim();
     const show = () => {
       cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden");
-      tip.innerHTML = `${mk.t.replace("T", " ")}<br>${mk.bookmarked ? "북마크한 식사" : "식사"}: ${esc(mk.label)}`; tip.style.display = "block";
+      tip.innerHTML = `${mk.t.replace("T", " ")}<br>${mk.bookmarked ? "북마크한 식사" : "식사"}: ${esc(mk.label)}${memo ? `<div class="memo">메모: ${esc(memo)}</div>` : ""}`; tip.style.display = "block";
       const rect = svg.getBoundingClientRect(), scale = rect.width / W, tw = tip.offsetWidth;
       let left = x * scale + 12; if (left + tw > rect.width) left = x * scale - tw - 12;
       tip.style.left = Math.max(0, left) + "px"; tip.style.top = (m.t * scale) + "px";

@@ -23,6 +23,7 @@ export function mealMarkers(meals: MealIn[], from: string, to: string): MealMark
       label: m.items.map(i => i.name).join(", "),
       precise: m.timePrecise,
       bookmarked: m.bookmarked,
+      note: m.note,
     }))
     .filter(m => m.t >= from && m.t <= to)
     .sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));

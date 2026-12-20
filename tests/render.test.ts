@@ -32,3 +32,24 @@ test("혈당 기록: 북마크한 식사의 세로선은 다른 색이고 툴팁
   expect(tip.textContent).toContain("북마크한 식사: 특식");
   expect(trace.previousElementSibling!.textContent).toContain("북마크한 식사");
 });
+
+test("혈당 기록: 식사 툴팁 맨 아래에 메모를 적고, 메모가 없으면 적지 않는다", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  renderDashboard(root, payload, {
+    meals: [
+      { ...meal("두유", "2026-11-02T08:00", false), note: "첫 줄\n<b>둘째</b>" },
+      meal("오이", "2026-11-03T08:00", false),
+      { ...meal("감자", "2026-11-03T12:00", false), note: "  " },
+    ], weightByDate: {}, notes: {},
+  });
+  const hits = root.querySelectorAll('#trace line[stroke="transparent"]');
+  const tip = root.querySelector("#trace .tip")!;
+  hits[0].dispatchEvent(new Event("pointerenter"));
+  expect(tip.lastElementChild!.textContent).toBe("메모: 첫 줄\n<b>둘째</b>");
+  for (const i of [1, 2]) {
+    hits[i].dispatchEvent(new Event("pointerenter"));
+    expect(tip.textContent).toContain("식사:");
+    expect(tip.textContent).not.toContain("메모");
+  }
+});

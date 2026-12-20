@@ -51,6 +51,7 @@ h2{font-size:18px;margin:40px 0 4px}
 .tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--border);
   border-radius:8px;padding:6px 10px;font-size:12px;box-shadow:0 4px 12px rgba(0,0,0,.12);white-space:nowrap;display:none;z-index:2}
 .tip b{font-size:14px}
+.tip .memo{width:max-content;max-width:240px;white-space:pre-wrap;overflow-wrap:anywhere}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:12px}
 .ct{font-weight:600;font-size:14px}
 table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
