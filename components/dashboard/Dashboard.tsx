@@ -14,6 +14,12 @@ import { createBrowserSupabase } from "../../lib/supabase/client";
 const ACCEPT = ".csv,.json,text/csv,application/json";
 /** naive ms -> "YYYY-MM-DD HH:MM" */
 const naiveText = (n: number) => new Date(n).toISOString().slice(0, 16).replace("T", " ");
+/** 파일 하나의 진행 중 읽기가 차지하는 비율. 나머지는 저장이다. */
+const READ_SHARE = 0.1;
+/** 전체 진행 중 파일 처리가 차지하는 비율. 나머지는 대시보드 갱신이다. */
+const FILES_SHARE = 0.9;
+/** 파일 해석은 화면을 멈추므로, 그 전에 프로그레스바를 그릴 시간을 준다. */
+const letPaint = () => new Promise<void>(r => setTimeout(r, 30));
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export default function Dashboard() {
@@ -24,6 +30,8 @@ export default function Dashboard() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [payload, setPayload] = useState<Payload | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ pct: number; text: string } | null>(null);
+  const busyRef = useRef(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const toast = useCallback((text: string) => {
@@ -58,33 +66,52 @@ export default function Dashboard() {
 
   const loadFiles = useCallback(async (fileList: FileList | null) => {
     const files = [...(fileList ?? [])];
-    if (!files.length) return;
+    if (!files.length || busyRef.current) return;
+    busyRef.current = true;
+    setMsg(null);
     const ok: string[] = [], fail: string[] = [];
-    for (const f of files) {
-      const lower = f.name.toLowerCase();
-      try {
-        const text = await f.text();
-        if (lower.endsWith(".csv")) {
-          const readings = parseClarity(text);
-          if (!readings.length) throw new Error("혈당 측정값(EGV)을 찾지 못했습니다. Dexcom Clarity에서 내보낸 CSV인지 확인하세요.");
-          const r = await withAuth(sb, () => uploadClarity(sb, readings));
-          ok.push(`Dexcom Clarity CSV: 측정값 ${r.rows.toLocaleString()}개 저장 (${naiveText(fromTimestamptz(r.from))} ~ ${naiveText(fromTimestamptz(r.to))})`);
-        } else if (lower.endsWith(".json")) {
-          const health = parseHealth(text);
-          await withAuth(sb, () => uploadHealth(sb, health));
-          const dates = Object.values(health.series).flat().map(([d]) => d).sort();
-          ok.push(`Apple 건강 JSON: 지표 ${Object.keys(health.series).length}개 저장` +
-            (dates.length ? ` (${dates[0]} ~ ${dates[dates.length - 1]})` : ""));
-        } else {
-          throw new Error("CSV 또는 JSON 파일만 불러올 수 있습니다.");
+    /** i번째 파일의 진행(0~1)을 전체 진행으로 바꿔 보여준다. */
+    const show = (i: number, part: number, step: string) => setProgress({
+      pct: Math.round(100 * FILES_SHARE * (i + part) / files.length),
+      text: (files.length > 1 ? `파일 ${i + 1}/${files.length} ` : "파일 ") + step,
+    });
+    try {
+      for (const [i, f] of files.entries()) {
+        const lower = f.name.toLowerCase();
+        const onProgress = (done: number, total: number) =>
+          show(i, READ_SHARE + (1 - READ_SHARE) * done / total, "저장 중…");
+        try {
+          show(i, 0, "읽는 중…");
+          await letPaint();
+          const text = await f.text();
+          if (lower.endsWith(".csv")) {
+            const readings = parseClarity(text);
+            if (!readings.length) throw new Error("혈당 측정값(EGV)을 찾지 못했습니다. Dexcom Clarity에서 내보낸 CSV인지 확인하세요.");
+            onProgress(0, 1);
+            const r = await withAuth(sb, () => uploadClarity(sb, readings, onProgress));
+            ok.push(`Dexcom Clarity CSV: 측정값 ${r.rows.toLocaleString()}개 저장 (${naiveText(fromTimestamptz(r.from))} ~ ${naiveText(fromTimestamptz(r.to))})`);
+          } else if (lower.endsWith(".json")) {
+            const health = parseHealth(text);
+            onProgress(0, 1);
+            await withAuth(sb, () => uploadHealth(sb, health, onProgress));
+            const dates = Object.values(health.series).flat().map(([d]) => d).sort();
+            ok.push(`Apple 건강 JSON: 지표 ${Object.keys(health.series).length}개 저장` +
+              (dates.length ? ` (${dates[0]} ~ ${dates[dates.length - 1]})` : ""));
+          } else {
+            throw new Error("CSV 또는 JSON 파일만 불러올 수 있습니다.");
+          }
+        } catch (e) {
+          if (isSignedOutError(e)) return;
+          fail.push(`${f.name}: ${errText(e)}`);
         }
-      } catch (e) {
-        if (isSignedOutError(e)) return;
-        fail.push(`${f.name}: ${errText(e)}`);
       }
+      setProgress({ pct: 100 * FILES_SHARE, text: "대시보드를 새로 그리는 중…" });
+      const errors = await refresh();
+      toast([...ok.map(t => "✓ " + t), ...fail.map(t => "! " + t), ...errors].join("\n"));
+    } finally {
+      busyRef.current = false;
+      setProgress(null);
     }
-    const errors = await refresh();
-    toast([...ok.map(t => "✓ " + t), ...fail.map(t => "! " + t), ...errors].join("\n"));
   }, [sb, refresh, toast]);
 
   useEffect(() => {
@@ -144,7 +171,7 @@ export default function Dashboard() {
       <header>
         <div className="toolbar">
           <span className="hint">
-            <button className="btn primary" type="button" aria-describedby="loadTip" onClick={() => fileRef.current?.click()}>새 파일 불러오기</button>
+            <button className="btn primary" type="button" disabled={!!progress} aria-describedby="loadTip" onClick={() => fileRef.current?.click()}>새 파일 불러오기</button>
             <span role="tooltip" id="loadTip">덱스콤 G7 연속 혈당측정기의 기록과 Apple 헬스킷 파일을 첨부해주세요.</span>
           </span>
           <button className="btn" type="button" onClick={toggleTheme}>테마</button>
@@ -164,7 +191,7 @@ export default function Dashboard() {
             <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" /></svg>
             <div className="big">덱스콤 G7 연속 혈당측정기의 기록과 Apple 헬스킷 파일을 첨부해주세요.</div>
             <div className="sub">두 파일을 한 번에 골라도 됩니다. 파일은 브라우저 안에서 읽고, 측정값만 내 계정에 저장합니다.</div>
-            <input type="file" className="sr-only" accept={ACCEPT} multiple onChange={onPick} />
+            <input type="file" className="sr-only" accept={ACCEPT} multiple disabled={!!progress} onChange={onPick} />
           </label>
           <div className="loaded">
             {loaded?.readings.length
@@ -179,6 +206,16 @@ export default function Dashboard() {
       )}
 
       {payload && <div id="dash" ref={rootRef} />}
+
+      {progress && (
+        <div id="progress">
+          <div className="ptext"><span>{progress.text}</span><span>{progress.pct}%</span></div>
+          <div className="pbar" role="progressbar" aria-label="파일 불러오기" aria-valuemin={0} aria-valuemax={100}
+            aria-valuenow={progress.pct} aria-valuetext={`${progress.text} ${progress.pct}%`}>
+            <i style={{ width: `${progress.pct}%` }} />
+          </div>
+        </div>
+      )}
 
       <div id="msg" role="status" aria-live="polite" style={{ display: msg ? "block" : "none" }}>{msg}</div>
 

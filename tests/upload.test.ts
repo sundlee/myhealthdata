@@ -79,3 +79,18 @@ test("건강 데이터가 비어 있으면 DB 호출 없이 오류", async () =>
   await expect(uploadHealth(fake, { series: {}, exportDay: null })).rejects.toThrow("저장할 건강 데이터가 없습니다.");
   expect(calls).toEqual([]);
 });
+test("묶음을 저장할 때마다 진행 행 수를 알린다", async () => {
+  const seen: [number, number][] = [];
+  await uploadClarity(fake, parseClarity(csv), (done, total) => seen.push([done, total]));
+  expect(seen).toEqual([[1000, 1152], [1152, 1152]]);
+  const health: [number, number][] = [];
+  await uploadHealth(fake, parseHealth(json), (done, total) => health.push([done, total]));
+  const total = calls.find(c => c.table === "health_daily")!.rows.length;
+  expect(health.at(-1)).toEqual([total, total]);
+});
+test("저장에 실패한 묶음은 진행으로 알리지 않는다", async () => {
+  failTable = "cgm_readings";
+  const seen: number[] = [];
+  await expect(uploadClarity(fake, parseClarity(csv), d => seen.push(d))).rejects.toThrow("boom");
+  expect(seen).toEqual([]);
+});
