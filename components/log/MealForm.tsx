@@ -7,6 +7,7 @@ import { addTags } from "../../lib/core/tags";
 import BookmarkIcon from "./BookmarkIcon";
 import TagInput from "./TagInput";
 import TimeField, { useTimeField } from "./TimeField";
+import { useDraft } from "./useDraft";
 
 type Item = { name: string; amount: string | null };
 
@@ -41,6 +42,13 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const draft = useDraft(day ? { kind: kind, day, ...(initial ? { id: initial.id } : {}) } : null,
+    { time: time.draft, items, note, tags, tagText, bookmarked, confirmed, name, amount },
+    (v) => {
+      time.restore(v.time); setItems(v.items); setNote(v.note); setTags(v.tags); setTagText(v.tagText);
+      setBookmarked(v.bookmarked); setConfirmed(v.confirmed); setName(v.name); setAmount(v.amount);
+    });
+
   const label = kind === "supplement" ? "약·영양제" : "식사";
   const suggestions = suggestNames(names, name);
 
@@ -62,6 +70,7 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
         ...(initial ? { prevEatenAt: initial.draft.eatenAt } : {}),
         ...(imprecise && confirmed ? { timePrecise: true } : {}),
       }, initial?.id);
+      draft.clear();
       if (!initial) {
         setItems([]); setNote(""); setTags([]); setTagText(""); setBookmarked(false); setName(""); setAmount(""); time.reset();
       }
@@ -81,6 +90,7 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
     setBusy(true); setError(null);
     try {
       await onDelete(initial.id);
+      draft.clear();
     } catch (e) {
       if (isSignedOutError(e)) return;
       console.error(e);
@@ -93,6 +103,7 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
 
   return (
     <div className="card logform">
+      {draft.notice}
       <TimeField label="먹은 시각" field={time} />
       {imprecise && (
         <>

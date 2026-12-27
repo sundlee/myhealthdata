@@ -163,6 +163,10 @@ footer{margin-top:40px;color:var(--ink2);font-size:12px}
 .logscreen .lf-bm[aria-pressed="true"]{--edge:var(--bm);--fill:var(--bm);color:var(--surface);font-weight:600}
 .daytags{margin-top:12px}
 .lf-err{color:var(--bad-ink);font-size:14px}
+.lf-drafts{display:flex;flex-direction:column;gap:8px}
+.lf-draft{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:13px;color:var(--ink2)}
+.lf-draft .btn{flex:none}
+.lf-drafts .lf-draft .btn:first-child{flex:1;min-width:0}
 .lf-actions{display:flex;gap:8px}
 .lf-actions .btn{flex:1}
 .daylist{padding:4px 16px}

@@ -5,6 +5,7 @@ import { isSignedOutError } from "../../lib/supabase/auth-guard";
 import { LOG_START_MSG } from "../../lib/data/log";
 import type { BloodPressureIn } from "../../lib/core/types";
 import TimeField, { joinTime, splitTime, useTimeField } from "./TimeField";
+import { useDraft } from "./useDraft";
 
 export interface BloodPressureFormProps {
   save: (b: BloodPressureIn, id?: string) => Promise<string>;
@@ -36,6 +37,10 @@ export default function BloodPressureForm({ save, day, nowTick, initial, onSaved
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
 
+  const draft = useDraft(day ? { kind: "bloodPressure", day, ...(initial ? { id: initial.id } : {}) } : null,
+    { time: time.draft, systolic, diastolic, pulse, note },
+    (v) => { time.restore(v.time); setSystolic(v.systolic); setDiastolic(v.diastolic); setPulse(v.pulse); setNote(v.note); });
+
   const sys = intIn(systolic, 50, 300);
   const dia = intIn(diastolic, 20, 200);
   const bpm = intIn(pulse, 20, 250);
@@ -50,6 +55,7 @@ export default function BloodPressureForm({ save, day, nowTick, initial, onSaved
         ...splitTime(time.current(), init),
         systolic: sys, diastolic: dia, pulse: bpm, note: note.trim() || null,
       }, initial?.id);
+      draft.clear();
       if (!initial) {
         setSystolic(""); setDiastolic(""); setPulse(""); setNote("");
         time.reset();
@@ -70,6 +76,7 @@ export default function BloodPressureForm({ save, day, nowTick, initial, onSaved
     setBusy(true); setError(null);
     try {
       await onDelete(initial.id);
+      draft.clear();
     } catch (e) {
       if (isSignedOutError(e)) return;
       console.error(e);
@@ -82,6 +89,7 @@ export default function BloodPressureForm({ save, day, nowTick, initial, onSaved
 
   return (
     <div className="card logform">
+      {draft.notice}
       <TimeField label="측정 시각" field={time} />
       {init?.time === null && <div className="sub">시각이 없는 기록입니다. 00:00을 바꾸지 않으면 시각 없이 저장합니다.</div>}
       <label className="lf"><span>수축기 혈압 (mmHg)</span>

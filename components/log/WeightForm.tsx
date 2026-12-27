@@ -5,6 +5,7 @@ import { isSignedOutError } from "../../lib/supabase/auth-guard";
 import { LOG_START_MSG } from "../../lib/data/log";
 import type { WeightIn } from "../../lib/core/types";
 import TimeField, { joinTime, splitTime, useTimeField } from "./TimeField";
+import { useDraft } from "./useDraft";
 
 export interface WeightFormProps {
   save: (w: WeightIn, id?: string) => Promise<string>;
@@ -32,6 +33,15 @@ export default function WeightForm({ save, day, nowTick, initial, lastKg, onSave
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const draft = useDraft(day ? { kind: "weight", day, ...(initial ? { id: initial.id } : {}) } : null,
+    // 미리 채운 최근 체중은 입력으로 보지 않는다.
+    { time: time.draft, kg: initial || kgTouched.current ? kg : null, note },
+    (v) => {
+      time.restore(v.time); setNote(v.note);
+      kgTouched.current = v.kg !== null;
+      setKg(v.kg ?? (lastKg != null ? String(lastKg) : ""));
+    });
+
   const value = Number(kg.replace(",", "."));
   const valid = kg.trim() !== "" && Number.isFinite(value) && value >= 20 && value <= 300;
 
@@ -58,7 +68,8 @@ export default function WeightForm({ save, day, nowTick, initial, lastKg, onSave
       await save({
         ...splitTime(time.current(), initial?.weight), kg: value, note: note.trim() || null,
       }, initial?.id);
-      if (!initial) { setKg(""); setNote(""); time.reset(); }
+      draft.clear();
+      if (!initial) { kgTouched.current = false; setKg(""); setNote(""); time.reset(); }
       onSaved?.();
     } catch (e) {
       if (isSignedOutError(e)) return;
@@ -75,6 +86,7 @@ export default function WeightForm({ save, day, nowTick, initial, lastKg, onSave
     setBusy(true); setError(null);
     try {
       await onDelete(initial.id);
+      draft.clear();
     } catch (e) {
       if (isSignedOutError(e)) return;
       console.error(e);
@@ -87,6 +99,7 @@ export default function WeightForm({ save, day, nowTick, initial, lastKg, onSave
 
   return (
     <div className="card logform">
+      {draft.notice}
       <TimeField label="측정 시각" field={time} />
       {initial?.weight?.time === null && <div className="sub">시각이 없는 기록입니다. 00:00을 바꾸지 않으면 시각 없이 저장합니다.</div>}
       <div className="lf"><label htmlFor={kgId}>체중 (kg)</label>

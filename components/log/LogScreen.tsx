@@ -8,6 +8,7 @@ import {
   saveBloodPressure, saveDayTags, saveMeal, saveWeight,
   LOG_START, LOG_START_MSG, type DayEntry,
 } from "../../lib/data/log";
+import { draftKey, listDrafts, removeDraft, type DraftSlot } from "../../lib/drafts";
 import { isSignedOutError, withAuth } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
 import BloodPressureForm from "./BloodPressureForm";
@@ -47,6 +48,10 @@ export default function LogScreen() {
   const [lastKg, setLastKg] = useState<number | null>(null);
   const [weightSaves, setWeightSaves] = useState(0);
   const [editing, setEditing] = useState<DayEntry | null>(null);
+  /** 지금 폼이 아닌 곳에 남아 있는 임시 저장 */
+  const [drafts, setDrafts] = useState<DraftSlot[]>([]);
+  /** 이어서 수정할 기록. 그 날짜의 목록을 읽은 뒤에 연다. */
+  const resuming = useRef<DraftSlot | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const msgTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -77,6 +82,12 @@ export default function LogScreen() {
       const day = await withAuth(sb, () => listDay(sb, date));
       if (req !== dayReq.current) return;
       setEntries(day); setLoadError(null);
+      const slot = resuming.current;
+      if (slot) {
+        resuming.current = null;
+        const entry = day.find((e) => e.id === slot.id);
+        if (entry) { setTab(entry.type); setEditing(entry); } else toast("수정하던 기록을 찾지 못했습니다");
+      }
     } catch (e) {
       if (req === dayReq.current && !isSignedOutError(e)) setLoadError(errText(e));
       return;
@@ -88,7 +99,7 @@ export default function LogScreen() {
     } catch (e) {
       if (!isSignedOutError(e)) console.error(e);
     }
-  }, [sb, date]);
+  }, [sb, date, toast]);
   const loadHistory = useCallback(async () => {
     try {
       const now = Date.now() + KST_MS;
@@ -136,12 +147,24 @@ export default function LogScreen() {
   const changeTab = (t: Tab) => { setEditing(null); setTab(t); };
   const changeDate = (d: string) => {
     if (d < LOG_START) { setEarlyDate(d); return; }
+    resuming.current = null;
     setEarlyDate(null); setEditing(null); onToday.current = d === today(); setDate(d);
   };
   const goToday = () => { changeDate(today()); setNowTick((n) => n + 1); };
   const leaveDate = () => { if (earlyDate) { setEarlyDate(null); toast(LOG_START_MSG); } };
 
   const edit = editing && editing.type === tab ? editing : null;
+
+  const here = draftKey({ kind: tab, day: date, id: edit?.id });
+  // 앞선 폼의 임시 저장이 끝난 뒤에 읽는다. 자식의 effect가 먼저 실행된다.
+  useEffect(() => { setDrafts(listDrafts().filter((s) => draftKey(s) !== here)); }, [here]);
+  const resume = (slot: DraftSlot) => {
+    const entry = slot.id && slot.day === date ? entries.find((e) => e.id === slot.id) : undefined;
+    if (entry) { pick(entry); return; }
+    changeDate(slot.day); setTab(slot.kind);
+    if (slot.id) { resuming.current = slot; if (slot.day === date) void loadDay(); }
+  };
+  const discard = (slot: DraftSlot) => { removeDraft(slot); setDrafts((ds) => ds.filter((s) => s !== slot)); };
 
   return (
     <main className="logscreen">
@@ -164,6 +187,21 @@ export default function LogScreen() {
             onClick={() => changeTab(t.id)}>{t.label}</button>
         ))}
       </div>
+
+      {drafts.length > 0 && (
+        <div className="card lf-drafts">
+          <div className="sub">저장하지 않은 기록이 있습니다.</div>
+          {drafts.map((s) => {
+            const text = `${s.day} ${TABS.find((t) => t.id === s.kind)?.label}${s.id ? " 수정" : ""}`;
+            return (
+              <div key={draftKey(s)} className="lf-draft">
+                <button type="button" className="btn" onClick={() => resume(s)}>{text} 이어서 쓰기</button>
+                <button type="button" className="btn" aria-label={`${text} 임시 저장 지우기`} onClick={() => discard(s)}>✕</button>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {loadError && <div role="alert" className="lf-err">기록을 불러오지 못했습니다: {loadError}</div>}
 

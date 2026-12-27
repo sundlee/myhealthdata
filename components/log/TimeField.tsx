@@ -45,7 +45,13 @@ export function useTimeField({ initial, day, nowTick }: {
     change: (next: string) => { touched.current = true; setValue(next); },
     /** 저장할 값. 직접 고치지 않은 새 기록은 저장하는 순간의 시각을 쓴다. */
     current: () => (!editing && !touched.current ? defaultTime(day) : value),
-    reset: () => { touched.current = false; setValue(defaultTime(day)); },
+    reset: () => { touched.current = false; setValue(initial ?? defaultTime(day)); },
+    /** 임시 저장할 값. 직접 고치지 않았으면 null이다. */
+    draft: (editing ? value !== initial : touched.current) ? value : null,
+    restore: (saved: string | null) => {
+      touched.current = saved !== null;
+      setValue(saved ?? initial ?? defaultTime(day));
+    },
   };
 }
 
