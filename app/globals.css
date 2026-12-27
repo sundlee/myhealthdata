@@ -61,6 +61,18 @@ th{color:var(--ink2);font-weight:500}
 .tablewrap{overflow-x:auto}
 .note{color:var(--ink2);font-size:12px;margin-top:8px}
 .exbtns{display:flex;gap:8px;margin-top:12px}
+/* 하루 보기 */
+.daybar{display:grid;grid-template-columns:44px minmax(0,180px) 44px;gap:8px;margin-bottom:12px}
+.daybar .btn{padding:0;min-height:44px}
+.daybar select{font:inherit;font-size:16px;min-width:0;min-height:44px;background:var(--surface);color:var(--ink);
+  border:1px solid var(--border);border-radius:8px;padding:6px 10px}
+#dayInfo{margin-top:12px}
+.daymeals{list-style:none;margin:8px 0 0;padding:0;font-size:14px}
+.daymeals li{display:grid;grid-template-columns:48px 64px minmax(0,1fr);gap:8px;padding:8px 0;border-top:1px solid var(--grid)}
+.daymeals li.sub{display:block}
+.daymeals div{overflow-wrap:anywhere}
+.daymeals .memo{white-space:pre-wrap}
+.daylink{font:inherit;color:var(--s1);background:none;border:0;padding:4px 0;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 footer{margin-top:40px;color:var(--ink2);font-size:12px}
 .filterbar{position:sticky;top:0;z-index:5;background:var(--page);padding:12px 0;margin-top:16px;
   display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-bottom:1px solid var(--grid)}
@@ -110,6 +122,11 @@ footer{margin-top:40px;color:var(--ink2);font-size:12px}
     min-height:44px;display:flex;align-items:center;justify-content:center}
   /* 휴대폰에서 누르는 곳은 높이 44px 이상 */
   .btn,.filters button{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+  /* 위에 고정된 보기 구간은 한 줄로 두고 옆으로 민다. 센서가 늘어도 높이가 같다. */
+  .filterbar{flex-wrap:nowrap}
+  .filterbar>.sub{flex:none}
+  .filterbar .filters{flex:1;min-width:0;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain}
+  .filterbar .filters button{flex:none;white-space:nowrap}
   .bottomnav a[aria-current="page"]{border-color:transparent;background:var(--grid)}
   body{padding-bottom:calc(60px + env(safe-area-inset-bottom))}
   #msg,#progress{bottom:calc(72px + env(safe-area-inset-bottom))}

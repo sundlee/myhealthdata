@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { MealIn } from "../lib/core/types";
 import type { MealRise } from "../lib/core/insights";
 import { redrawCharts, renderDashboard, renderRecords } from "../lib/dashboard/render";
@@ -196,4 +196,95 @@ test("혈당 기록: 식사 툴팁에 혈당 상승폭을 적는다", () => {
   expect(tip.textContent).toContain("식후 2시간 +42 mg/dL");
   b.dispatchEvent(new Event("pointerenter"));
   expect(tip.textContent).not.toContain("식후 2시간");
+});
+
+const dayMeals: MealIn[] = [
+  { ...meal("점심", "2026-11-03T12:00", false), items: [{ name: "두유", amount: "1개" }, { name: "오이", amount: null }], note: "<b>메모</b>" },
+  { ...meal("약", "2026-11-03T09:00", false), kind: "supplement", items: [{ name: "유산균", amount: null }] },
+  meal("전날", "2026-11-02T23:59", false), meal("다음날", "2026-11-04T00:00", false),
+];
+const openDays = () => {
+  localStorage.removeItem("view");
+  const root = mount();
+  renderDashboard(root, payload, {
+    meals: dayMeals, rises: [{ mealId: "점심", status: "ok", rise: 42 }], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [],
+  });
+  const select = () => root.querySelector<HTMLSelectElement>("#daySel")!;
+  const choose = (v: string) => { select().value = v; select().dispatchEvent(new Event("change")); };
+  const button = (name: string) => root.querySelector<HTMLButtonElement>(`#dayBar button[aria-label="${name}"]`)!;
+  const markers = () => root.querySelectorAll('#trace line[stroke="transparent"]').length;
+  return { root, select, choose, button, markers };
+};
+
+test("하루 보기: 처음에는 구간 전체이고, 측정값이 있는 날짜를 최근 순서로 고를 수 있다", () => {
+  const { root, select, button } = openDays();
+  expect(select().value).toBe("");
+  const values = [...select().options].map(o => o.value);
+  expect(values[0]).toBe("");
+  expect(values.slice(1)).toEqual([...new Set<string>(payload.trace.map((r: [string]) => r[0].slice(0, 10)))].sort().reverse());
+  expect([...select().options].find(o => o.value === "2026-11-03")!.textContent).toBe("11/3 (화)");
+  expect(button("전날").disabled && button("다음날").disabled).toBe(true);
+  expect(root.querySelector<HTMLElement>("#dayInfo")!.hidden).toBe(true);
+});
+
+test("하루 보기: 0시부터 24시까지 그리고 그날의 식사만 표시한다", () => {
+  const { root, choose, markers } = openDays();
+  choose("2026-11-03");
+  const labels = [...root.querySelectorAll("#trace svg text")].map(t => t.textContent);
+  expect(labels).toEqual(expect.arrayContaining(["00:00", "12:00", "24:00"]));
+  expect(markers()).toBe(1);
+  const rows = [...root.querySelectorAll("#dayMeals li")].map(li => li.textContent);
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toContain("09:00");
+  expect(rows[0]).toContain("유산균");
+  expect(rows[1]).toContain("두유 1개, 오이");
+  expect(rows[1]).toContain("식후 2시간 +42 mg/dL");
+  expect(rows[1]).toContain("<b>메모</b>");
+  choose("");
+  expect(markers()).toBe(3);
+  expect(root.querySelector<HTMLElement>("#dayInfo")!.hidden).toBe(true);
+});
+
+test("하루 보기: 그날의 혈당 요약을 보여준다", () => {
+  const { root, choose } = openDays();
+  const row = payload.views[0].daily.at(-1);
+  choose(row.date);
+  expect(root.querySelector("#daySum")!.textContent).toBe(`평균 ${row.mean} mg/dL · 목표 범위 ${row.tir}% · 최저 ${row.min} · 최고 ${row.max}`);
+  choose("2026-11-03");
+  expect(root.querySelector("#daySum")!.textContent).toBe("센서 교체 직후의 측정값만 있어 통계가 없습니다.");
+});
+
+test("하루 보기: 전날과 다음날로 옮기고 양 끝에서 멈춘다", () => {
+  const { select, choose, button } = openDays();
+  const days = [...select().options].map(o => o.value).slice(1);
+  choose(days[1]);
+  button("다음날").click();
+  expect(select().value).toBe(days[0]);
+  expect(button("다음날").disabled).toBe(true);
+  button("전날").click();
+  expect(select().value).toBe(days[1]);
+  choose(days.at(-1)!);
+  expect(button("전날").disabled).toBe(true);
+});
+
+test("하루 보기: 일별 요약의 날짜를 누르면 열리고, 다시 그려도 유지하며, 보기 구간을 바꾸면 닫힌다", () => {
+  const { root, select, markers } = openDays();
+  root.querySelector<HTMLButtonElement>('#dailyTbl button[data-day="2026-11-02"]')!.click();
+  expect(select().value).toBe("2026-11-02");
+  redrawCharts();
+  expect(markers()).toBe(1);
+  root.querySelector<HTMLButtonElement>(`#viewSel button[data-key="${payload.views[1].key}"]`)!.click();
+  expect(select().value).toBe("");
+  localStorage.removeItem("view");
+});
+
+test("보기 구간: 한 줄을 넘겨 가려진 선택 버튼을 보이는 곳으로 옮긴다", () => {
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    // 폭 300px 칸 안에서 선택한 버튼이 500~600px에 있다.
+    return (this.id === "viewSel" ? { left: 0, width: 300 } : this.getAttribute("aria-checked") === "true" ? { left: 500, width: 100 } : { left: 0, width: 0 }) as DOMRect;
+  });
+  try {
+    const { root } = openDays();
+    expect(root.querySelector("#viewSel")!.scrollLeft).toBe(400);
+  } finally { rect.mockRestore(); }
 });

@@ -2,7 +2,7 @@
  * 대시보드 그리기. 예전 단일 페이지(template.html)의 스크립트를 옮겼다. 문구와 계산은 바꾸지 않았다.
  * 전역 D, V 대신 renderDashboard의 인자와 이 모듈 안의 상태를 쓴다.
  */
-import type { MealRise } from "../core/insights";
+import { riseText, type MealRise } from "../core/insights";
 import type { Payload } from "../core/process";
 import { bmiByDay, HEIGHT_CM, mealMarkers } from "../core/overlay";
 import type { BloodPressureIn, MealIn, MealMarker } from "../core/types";
@@ -26,6 +26,8 @@ let D: Payload | null = null;
 let V: View | null = null;
 /** 식사, 체중, 메모, 혈압 */
 let X: DashboardExtra | null = null;
+/** 혈당 기록에서 고른 날짜(YYYY-MM-DD). null이면 보기 구간 전체를 그린다. */
+let DAY: string | null = null;
 
 const $ = (id: string) => root!.querySelector<HTMLElement>("#" + id)!;
 const css = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -96,8 +98,10 @@ ${RECORDS_HTML}
   <div class="chart" id="agp"></div>
 </div>
 
-<h2>혈당 기록</h2>
+<h2 id="traceTitle">혈당 기록</h2>
+<div class="sub">날짜를 고르면 그 하루만 크게 보여줍니다. 일별 요약의 날짜를 눌러도 됩니다.</div>
 <div class="card">
+  <div class="daybar" id="dayBar"></div>
   <div class="legend">
     <span><i class="ln" style="background:var(--s1)"></i>통계에 포함</span>
     <span><i class="ln" style="background:var(--ink2)"></i>센서 교체 직후 (통계에서 제외)</span>
@@ -105,6 +109,10 @@ ${RECORDS_HTML}
     <span><i class="ln" style="background:var(--bm);height:3px"></i>북마크한 식사</span>
   </div>
   <div class="chart" id="trace"></div>
+  <div id="dayInfo" hidden>
+    <div class="sub" id="daySum"></div>
+    <ul class="daymeals" id="dayMeals"></ul>
+  </div>
 </div>
 
 <h2>일별 요약</h2>
@@ -141,6 +149,7 @@ export function sourceText(p: Payload): string {
 /** root 안에 대시보드를 그린다. */
 export function renderDashboard(el: HTMLElement, payload: Payload, extra: DashboardExtra): void {
   root = el; D = payload; X = extra;
+  DAY = null;
   root.innerHTML = DASH_HTML;
   V = D.views[0];
   try { V = D.views.find(v => v.key === localStorage.getItem("view")) || V; } catch (e) {}
@@ -167,9 +176,14 @@ function renderSelector() {
     `<button type="button" role="radio" aria-checked="${v === V}" data-key="${v.key}">${v === V ? "<b aria-hidden=\"true\">✓</b> " : ""}${v.label}</button>`).join("");
   $("viewSel").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => {
     V = d.views.find(v => v.key === b.dataset.key)!;
+    DAY = null;
     try { localStorage.setItem("view", V.key); } catch (e) {}
     renderAll();
   });
+  // 휴대폰에서는 버튼이 한 줄이고 옆으로 민다. 고른 버튼을 가운데로 옮긴다.
+  const box = $("viewSel"), a = box.getBoundingClientRect();
+  const b = box.querySelector<HTMLElement>('[aria-checked="true"]')!.getBoundingClientRect();
+  box.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
 }
 
 function status(ok: boolean, text: string) {
@@ -223,8 +237,65 @@ function renderView() {
   $("dailyTbl").innerHTML =
     `<thead><tr><th>날짜</th><th>${d.morningTime}</th>` + "<th>평균 혈당</th><th>목표 범위</th><th>저혈당</th><th>최저</th><th>최고</th><th>걸음 수</th><th>운동(분)</th><th>체중 (kg)</th></tr></thead><tbody>" +
     v.daily.slice().reverse().map(r =>
-      `<tr><td>${r.date}${r.n + r.excluded < 200 ? " *" : ""}${r.excluded ? " †" : ""}${X!.notes[r.date] ? `<div class="sub">${esc(X!.notes[r.date])}</div>` : ""}</td><td>${r.morning ?? "–"}</td><td>${r.mean}</td><td>${r.tir}%</td><td>${r.tbr}%</td><td>${r.min}</td><td>${r.max}</td><td>${fmt(r.steps)}</td><td>${r.exercise ?? "–"}</td><td>${X!.weightByDate[r.date] == null ? "–" : X!.weightByDate[r.date].toFixed(1)}</td></tr>`).join("") +
+      `<tr><td><button type="button" class="daylink" data-day="${r.date}" title="하루 보기">${r.date}</button>${r.n + r.excluded < 200 ? " *" : ""}${r.excluded ? " †" : ""}${X!.notes[r.date] ? `<div class="sub">${esc(X!.notes[r.date])}</div>` : ""}</td><td>${r.morning ?? "–"}</td><td>${r.mean}</td><td>${r.tir}%</td><td>${r.tbr}%</td><td>${r.min}</td><td>${r.max}</td><td>${fmt(r.steps)}</td><td>${r.exercise ?? "–"}</td><td>${X!.weightByDate[r.date] == null ? "–" : X!.weightByDate[r.date].toFixed(1)}</td></tr>`).join("") +
     "</tbody>";
+  $("dailyTbl").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => {
+    setDay(b.dataset.day!);
+    // 위에 고정된 보기 구간 막대에 제목이 가리지 않게 한다. 막대 높이는 화면 폭에 따라 다르다.
+    $("traceTitle").style.scrollMarginTop = `${root!.querySelector<HTMLElement>(".filterbar")!.offsetHeight + 12}px`;
+    $("traceTitle").scrollIntoView?.();
+    $("daySel").focus({ preventScroll: true });
+  });
+}
+
+/* ---------- 하루 보기 ---------- */
+type TraceRow = [string, number, number];
+const viewTrace = () => (D!.trace as TraceRow[]).filter(r => r[0] >= V!.from && r[0] <= V!.to);
+
+function setDay(day: string | null) {
+  DAY = day;
+  renderDay();
+  renderTrace();
+}
+
+/** 날짜 선택 칸과 고른 날의 요약, 식사 목록 */
+function renderDay() {
+  // 측정값이 있는 날짜. 최근 날짜가 먼저다.
+  const days = [...new Set(viewTrace().map(r => r[0].slice(0, 10)))].reverse();
+  const label = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8)} (${"일월화수목금토"[new Date(d + "T00:00:00Z").getUTCDay()]})`;
+  const i = DAY ? days.indexOf(DAY) : -1;
+  $("dayBar").innerHTML =
+    `<button type="button" class="btn" aria-label="전날" ${i < 0 || i === days.length - 1 ? "disabled" : ""}>‹</button>` +
+    `<select id="daySel" aria-label="하루 보기 날짜"><option value="">구간 전체</option>` +
+    days.map(d => `<option value="${d}"${d === DAY ? " selected" : ""}>${label(d)}</option>`).join("") + "</select>" +
+    `<button type="button" class="btn" aria-label="다음날" ${i <= 0 ? "disabled" : ""}>›</button>`;
+  const select = $("daySel") as HTMLSelectElement;
+  select.onchange = () => { setDay(select.value || null); $("daySel").focus(); };
+  const [prev, next] = $("dayBar").querySelectorAll<HTMLButtonElement>("button");
+  const step = (to: number, name: string) => {
+    setDay(days[to]);
+    // 다시 그리면 누른 버튼이 새로 만들어진다. 키보드로 이어서 누를 수 있게 한다.
+    const again = $("dayBar").querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
+    (again.disabled ? $("daySel") : again).focus();
+  };
+  prev.onclick = () => step(i + 1, "전날");
+  next.onclick = () => step(i - 1, "다음날");
+
+  $("dayInfo").hidden = !DAY;
+  if (!DAY) { $("dayMeals").innerHTML = ""; return; }
+  const row = V!.daily.find(r => r.date === DAY);
+  $("daySum").textContent = row
+    ? `평균 ${row.mean} mg/dL · 목표 범위 ${row.tir}% · 최저 ${row.min} · 최고 ${row.max}`
+    : "센서 교체 직후의 측정값만 있어 통계가 없습니다.";
+  const rises = new Map((X!.rises ?? []).map(r => [r.mealId, riseText(r)]));
+  const meals = X!.meals.map(m => ({ m, at: new Date(m.eatenAt).toISOString() }))
+    .filter(x => x.at.slice(0, 10) === DAY).sort((a, b) => a.m.eatenAt - b.m.eatenAt);
+  $("dayMeals").innerHTML = meals.map(({ m, at }) => {
+    const items = m.items.map(it => (it.amount ? `${it.name} ${it.amount}` : it.name)).join(", ") || "내용 불명";
+    const rise = rises.get(m.id), memo = m.note?.trim();
+    return `<li><span>${at.slice(11, 16)}</span><span class="sub">${m.kind === "meal" ? "식사" : "약·영양제"}</span><div>${esc(items)}` +
+      (rise ? `<div class="sub">${esc(rise)}</div>` : "") + (memo ? `<div class="sub memo">메모: ${esc(memo)}</div>` : "") + "</div></li>";
+  }).join("") || `<li class="sub">이 날의 식사 기록이 없습니다.</li>`;
 }
 
 /* ---------- 차트 엔진 ---------- */
@@ -480,10 +551,32 @@ function renderRecordCharts() {
   }
 }
 
+const glucoseRefs = [{ y: 180, label: "180 상한" }, { y: 70, label: "70 하한" }];
+
+/** 혈당 기록. 날짜를 골랐으면 그날 0시부터 24시까지 그린다. */
+function renderTrace() {
+  const v = V!, day = DAY;
+  const T = viewTrace().filter(r => !day || r[0].startsWith(day)), tx = T.map(r => tms(r[0]));
+  const span = (tx[tx.length - 1] - tx[0]) / 86400000;
+  const d0 = day ? tms(day + "T00:00") : 0;
+  chart("trace", {
+    label: day ? `${day} 혈당 기록` : "혈당 기록", h: 260, xs: tx,
+    x: day
+      ? { min: d0, max: d0 + 86400000, ticks: [0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => [d0 + h * 3600000, `${String(h).padStart(2, "0")}:00`]) }
+      : { min: tx[0], max: tx[tx.length - 1], ticks: dayTicks(tx, span > 20 ? 7 : 1) },
+    y: { min: 40, max: Math.max(250, Math.ceil(Math.max(...T.map(r => r[1])) / 50) * 50) },
+    lines: [{ ys: T.map(r => r[2] ? null : r[1]), color: css("--s1"), gap: 30 * 60000 },
+            { ys: T.map(r => r[2] ? r[1] : null), color: css("--ink2"), gap: 30 * 60000 }],
+    refs: glucoseRefs,
+    markers: day ? mealMarkers(X!.meals, day + "T00:00", day + "T23:59", X!.rises) : mealMarkers(X!.meals, v.from, v.to, X!.rises),
+    tip: i => `${T[i][0].replace("T", " ")}<br><b>${T[i][1]}</b> mg/dL${T[i][2] ? "<br>센서 교체 직후 · 통계에서 제외" : ""}`,
+  });
+}
+
 function renderCharts() {
   const d = D!, v = V!;
   const S1 = css("--s1"), MEAN = css("--s2"), SLEEP = css("--ink2");
-  const refs = [{ y: 180, label: "180 상한" }, { y: 70, label: "70 하한" }];
+  const refs = glucoseRefs;
 
   // AGP
   const A = v.agp, ax = A.map(r => r[0]);
@@ -499,19 +592,7 @@ function renderCharts() {
     tip: i => `${hh(A[i][0] - 7.5)}–${hh(A[i][0] + 7.5)}<br>중앙값 <b>${A[i][3]}</b> mg/dL<br>25–75%: ${A[i][2]}–${A[i][4]}<br>5–95%: ${A[i][1]}–${A[i][5]}`,
   });
 
-  // 전체 기록
-  const T = (d.trace as [string, number, number][]).filter(r => r[0] >= v.from && r[0] <= v.to), tx = T.map(r => tms(r[0]));
-  const span = (tx[tx.length - 1] - tx[0]) / 86400000;
-  chart("trace", {
-    label: "혈당 기록", h: 260, xs: tx,
-    x: { min: tx[0], max: tx[tx.length - 1], ticks: dayTicks(tx, span > 20 ? 7 : 1) },
-    y: { min: 40, max: Math.max(250, Math.ceil(Math.max(...T.map(r => r[1])) / 50) * 50) },
-    lines: [{ ys: T.map(r => r[2] ? null : r[1]), color: S1, gap: 30 * 60000 },
-            { ys: T.map(r => r[2] ? r[1] : null), color: css("--ink2"), gap: 30 * 60000 }],
-    refs,
-    markers: mealMarkers(X!.meals, v.from, v.to, X!.rises),
-    tip: i => `${T[i][0].replace("T", " ")}<br><b>${T[i][1]}</b> mg/dL${T[i][2] ? "<br>센서 교체 직후 · 통계에서 제외" : ""}`,
-  });
+  renderTrace();
 
   // 아침 기준 시각 혈당
   // 같은 날짜에 일 평균 혈당을 선으로, 수면 시간(깬 날짜 기준)이 있으면 막대로 겹쳐 그린다.
@@ -603,4 +684,4 @@ function renderCharts() {
     });
   }
 }
-function renderAll() { renderSelector(); renderView(); renderCharts(); }
+function renderAll() { renderSelector(); renderView(); renderDay(); renderCharts(); }
