@@ -8,11 +8,13 @@ import { labelWindow } from "../../lib/core/window";
 import { periodText, redrawCharts, renderDashboard, renderRecords, sourceText } from "../../lib/dashboard/render";
 import { loadRecords, toCsv } from "../../lib/data/export";
 import type { Loaded } from "../../lib/data/load";
+import { isBackup } from "../../lib/data/restore";
 import { uploadClarity, uploadHealth } from "../../lib/data/upload";
 import { invalidateWindow, sharedWindow } from "../../lib/data/window-cache";
 import { fromTimestamptz, kstDate, KST_MS } from "../../lib/db/convert";
 import { isSignedOutError, withAuth } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
+import RestoreBackup from "./RestoreBackup";
 
 const ACCEPT = ".csv,.json,text/csv,application/json";
 /** naive ms -> "YYYY-MM-DD HH:MM" */
@@ -96,6 +98,7 @@ export default function Dashboard() {
             const r = await withAuth(sb, () => uploadClarity(sb, readings, onProgress));
             ok.push(`Dexcom Clarity CSV: 측정값 ${r.rows.toLocaleString()}개 저장 (${naiveText(fromTimestamptz(r.from))} ~ ${naiveText(fromTimestamptz(r.to))})`);
           } else if (lower.endsWith(".json")) {
+            if (isBackup(text)) throw new Error("기록 백업 파일입니다. 아래 \"백업 복원\"에서 고르세요.");
             const health = parseHealth(text);
             onProgress(0, 1);
             await withAuth(sb, () => uploadHealth(sb, health, onProgress));
@@ -258,12 +261,18 @@ export default function Dashboard() {
 
       {loaded && (
         <section className="export">
-          <h2>기록 내보내기</h2>
+          <h2>기록 내보내기와 복원</h2>
           <div className="sub">직접 입력한 식사, 약·영양제, 체중, 혈압, 날짜 메모와 태그를 모든 기간에서 내려받습니다. 혈당과 Apple 건강 데이터는 넣지 않습니다.</div>
           <div className="exbtns">
             <button className="btn" type="button" disabled={exporting} onClick={() => exportRecords("csv")}>CSV (엑셀)</button>
             <button className="btn" type="button" disabled={exporting} onClick={() => exportRecords("json")}>JSON (백업)</button>
           </div>
+          <RestoreBackup sb={sb} onRestored={async (text) => {
+            toast(text);
+            invalidateWindow();
+            const errors = await refresh();
+            if (errors.length) toast([text, ...errors].join("\n"));
+          }} />
         </section>
       )}
 

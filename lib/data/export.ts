@@ -36,8 +36,8 @@ function cell(s: string): string {
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
-/** 엑셀로 여는 CSV. 한 줄에 기록 하나를 날짜·시각순으로 쓴다. 시각은 한국 시각이다. */
-export function toCsv(r: Records): string {
+/** 기록 하나를 HEAD 순서의 글자 한 줄로 바꿔 날짜·시각순으로 돌려준다. 시각은 한국 시각이다. */
+export function recordRows(r: Records): string[][] {
   const rows: string[][] = [];
   const add = (date: string, time: string | null, kind: string, text: string, note: string | null, tags: string[] = [], bookmark = "", precise = "") =>
     rows.push([date, time?.slice(0, 5) ?? "", kind, text, note ?? "", tags.join(", "), bookmark, precise]);
@@ -57,5 +57,10 @@ export function toCsv(r: Records): string {
   }
   const key = (x: string[]) => `${x[0]} ${x[1]}`;
   rows.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
-  return "\uFEFF" + [HEAD, ...rows].map((x) => x.map(cell).join(",") + "\r\n").join("");
+  return rows;
+}
+
+/** 엑셀로 여는 CSV. 한 줄에 기록 하나를 쓴다. */
+export function toCsv(r: Records): string {
+  return "\uFEFF" + [HEAD, ...recordRows(r)].map((x) => x.map(cell).join(",") + "\r\n").join("");
 }

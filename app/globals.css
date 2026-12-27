@@ -61,6 +61,11 @@ th{color:var(--ink2);font-weight:500}
 .tablewrap{overflow-x:auto}
 .note{color:var(--ink2);font-size:12px;margin-top:8px}
 .exbtns{display:flex;gap:8px;margin-top:12px}
+.restore{margin-top:24px}
+.restore h3{margin:0 0 4px;font-size:15px}
+.restore .card,.restore .lf-err{margin-top:12px}
+.restorelist{list-style:none;margin:12px 0 0;padding:0;max-height:240px;overflow-y:auto;font-size:13px}
+.restorelist li{padding:6px 0;border-top:1px solid var(--grid);overflow-wrap:anywhere}
 /* 하루 보기 */
 .daybar{display:grid;grid-template-columns:44px minmax(0,180px) 44px;gap:8px;margin-bottom:12px}
 .daybar .btn{padding:0;min-height:44px}

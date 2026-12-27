@@ -3,11 +3,14 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ loadWindow: vi.fn(), uploadClarity: vi.fn(), uploadHealth: vi.fn(), withAuth: vi.fn(), loadRecords: vi.fn() }));
+const mocks = vi.hoisted(() => ({ loadWindow: vi.fn(), uploadClarity: vi.fn(), uploadHealth: vi.fn(), withAuth: vi.fn(), loadRecords: vi.fn(), restoreRecords: vi.fn() }));
 vi.mock("../lib/supabase/client", () => ({ createBrowserSupabase: () => ({}) }));
 vi.mock("../lib/data/load", () => ({ loadWindow: mocks.loadWindow }));
 vi.mock("../lib/data/export", async original => ({
   ...(await original<typeof import("../lib/data/export")>()), loadRecords: mocks.loadRecords,
+}));
+vi.mock("../lib/data/restore", async original => ({
+  ...(await original<typeof import("../lib/data/restore")>()), restoreRecords: mocks.restoreRecords,
 }));
 vi.mock("../lib/data/upload", () => ({ uploadClarity: mocks.uploadClarity, uploadHealth: mocks.uploadHealth }));
 vi.mock("../lib/supabase/auth-guard", async original => ({
@@ -157,4 +160,61 @@ test("내보내기가 실패하면 알린다", async () => {
   await open();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "CSV (엑셀)" })); });
   expect(screen.getByRole("status")).toHaveTextContent("내보내지 못했습니다: boom");
+});
+
+const NONE = { meals: [], weights: [], bloodPressures: [], dayNotes: [], dayTags: [] };
+const WEIGHTS = [70, 71].map((kg, i) => ({ measured_on: `2026-12-1${i}`, measured_time: null, kg, note: null }));
+const backup = (r: object) => new File([JSON.stringify({ version: 1, ...NONE, ...r })], "myhealthdata-2026-12-27.json", { type: "application/json" });
+async function pickBackup(file: File) {
+  await open();
+  await act(async () => { fireEvent.change(screen.getByLabelText("백업 파일"), { target: { files: [file] } }); });
+}
+
+test("백업 복원: 추가할 기록을 먼저 보여주고, 확인한 뒤에만 저장한다", async () => {
+  mocks.loadRecords.mockResolvedValue({ ...NONE, weights: [WEIGHTS[0]] });
+  mocks.restoreRecords.mockReset().mockResolvedValue({ add: { ...NONE, weights: [WEIGHTS[1]] }, kept: 1 });
+  await pickBackup(backup({ weights: WEIGHTS }));
+  expect(await screen.findByText("추가할 기록: 체중 1건")).toBeInTheDocument();
+  expect(screen.getByText(/이미 있는 기록 1건은 바꾸지 않습니다/)).toBeInTheDocument();
+  expect(screen.getByText(/2026-12-11.*71\.0kg/)).toBeInTheDocument();
+  expect(mocks.restoreRecords).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "1건 추가" })); });
+  expect(mocks.restoreRecords).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("status")).toHaveTextContent("체중 1건을 복원했습니다");
+  expect(mocks.loadWindow).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("button", { name: "1건 추가" })).toBeNull();
+});
+
+test("백업 복원: 모두 있으면 추가할 것이 없다고 알린다", async () => {
+  mocks.loadRecords.mockResolvedValue({ ...NONE, weights: WEIGHTS });
+  await pickBackup(backup({ weights: WEIGHTS }));
+  expect(await screen.findByText(/추가할 기록이 없습니다/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /건 추가/ })).toBeNull();
+});
+
+test("백업 복원: 취소하면 저장하지 않는다", async () => {
+  mocks.loadRecords.mockResolvedValue(NONE);
+  mocks.restoreRecords.mockReset();
+  await pickBackup(backup({ weights: WEIGHTS }));
+  fireEvent.click(await screen.findByRole("button", { name: "취소" }));
+  expect(screen.queryByText(/^추가할 기록:/)).toBeNull();
+  expect(mocks.restoreRecords).not.toHaveBeenCalled();
+});
+
+test("백업 복원: 잘못된 파일과 저장 실패를 알린다", async () => {
+  await pickBackup(new File(["abc"], "x.json"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("JSON 백업 파일이 아닙니다");
+  mocks.loadRecords.mockResolvedValue(NONE);
+  mocks.restoreRecords.mockReset().mockRejectedValue(new Error("boom"));
+  await act(async () => { fireEvent.change(screen.getByLabelText("백업 파일"), { target: { files: [backup({ weights: WEIGHTS })] } }); });
+  await act(async () => { fireEvent.click(await screen.findByRole("button", { name: "2건 추가" })); });
+  expect(screen.getByRole("alert")).toHaveTextContent("boom");
+  expect(screen.getByRole("alert")).toHaveTextContent("다시 누르면 남은 기록만 추가합니다");
+});
+
+test("새 파일 불러오기에 백업 파일을 넣으면 백업 복원을 안내한다", async () => {
+  const pick = await open();
+  pick([backup({})]);
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("아래 \"백업 복원\"에서 고르세요"));
+  expect(mocks.uploadHealth).not.toHaveBeenCalled();
 });
