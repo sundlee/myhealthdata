@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { KST_MS } from "../../lib/db/convert";
 import { isSignedOutError } from "../../lib/supabase/auth-guard";
-import { LOG_START, LOG_START_MSG } from "../../lib/data/log";
+import { LOG_START_MSG } from "../../lib/data/log";
 import type { WeightIn } from "../../lib/core/types";
-import { useStepGuard } from "./useStepGuard";
+import TimeField, { joinTime, splitTime, useTimeField } from "./TimeField";
 
 export interface WeightFormProps {
   save: (w: WeightIn, id?: string) => Promise<string>;
@@ -21,29 +20,7 @@ export interface WeightFormProps {
 }
 
 export default function WeightForm({ save, day, nowTick, initial, lastKg, onSaved, onDelete }: WeightFormProps) {
-  const nowIso = () => new Date(Date.now() + KST_MS).toISOString();
-  const [date, setDate] = useState(initial?.weight.date ?? day ?? nowIso().slice(0, 10));
-  const [time, setTime] = useState(initial ? (initial.weight.time ?? "") : nowIso().slice(11, 16));
-  // 날짜·시각은 직접 고치기 전까지 탭이 다시 보이거나 포커스를 받을 때 현재로 갱신한다.
-  const touched = useRef(false);
-  useEffect(() => {
-    if (initial) return;
-    const refresh = () => {
-      if (touched.current || document.visibilityState === "hidden") return;
-      setTime(nowIso().slice(11, 16));
-      if (!day) setDate(nowIso().slice(0, 10));
-    };
-    document.addEventListener("visibilitychange", refresh);
-    window.addEventListener("focus", refresh);
-    return () => { document.removeEventListener("visibilitychange", refresh); window.removeEventListener("focus", refresh); };
-  }, [initial, day]);
-  useEffect(() => {
-    if (initial || !nowTick) return;
-    touched.current = false;
-    setDate(day ?? nowIso().slice(0, 10));
-    setTime(nowIso().slice(11, 16));
-  }, [nowTick, initial, day]);
-  const stepGuard = useStepGuard();
+  const time = useTimeField({ initial: initial?.weight && joinTime(initial?.weight), day, nowTick });
   const [kg, setKg] = useState(initial ? String(initial.weight.kg) : lastKg != null ? String(lastKg) : "");
   // 체중 칸을 직접 고치기 전까지 최근 체중이 늦게 도착해도 채운다.
   const kgTouched = useRef(false);
@@ -72,19 +49,16 @@ export default function WeightForm({ save, day, nowTick, initial, lastKg, onSave
     );
   };
 
-  const tooEarly = date !== "" && date < LOG_START;
 
   const [confirming, setConfirming] = useState(false);
 
   const submit = async () => {
     setBusy(true); setError(null);
     try {
-      const fresh = !initial && !touched.current;
       await save({
-        date: fresh && !day ? nowIso().slice(0, 10) : date,
-        time: (fresh ? nowIso().slice(11, 16) : time) || null, kg: value, note: note.trim() || null,
+        ...splitTime(time.current(), initial?.weight), kg: value, note: note.trim() || null,
       }, initial?.id);
-      if (!initial) { touched.current = false; setKg(""); setNote(""); setTime(nowIso().slice(11, 16)); }
+      if (!initial) { setKg(""); setNote(""); time.reset(); }
       onSaved?.();
     } catch (e) {
       if (isSignedOutError(e)) return;
@@ -113,11 +87,8 @@ export default function WeightForm({ save, day, nowTick, initial, lastKg, onSave
 
   return (
     <div className="card logform">
-      <label className="lf"><span>날짜</span>
-        <input type="date" min={LOG_START} value={date} onKeyDown={stepGuard.onKeyDown}
-          onChange={(e) => { if (stepGuard.blocked(date, e.target.value)) return; touched.current = true; setDate(e.target.value); }} /></label>
-      <label className="lf"><span>시각</span>
-        <input type="time" value={time} onChange={(e) => { touched.current = true; setTime(e.target.value); }} /></label>
+      <TimeField label="측정 시각" field={time} />
+      {initial?.weight?.time === null && <div className="sub">시각이 없는 기록입니다. 00:00을 바꾸지 않으면 시각 없이 저장합니다.</div>}
       <div className="lf"><label htmlFor={kgId}>체중 (kg)</label>
         <div className="lf-step">
           {stepButton(-1, "0.1kg 줄이기", "−")}
@@ -126,10 +97,10 @@ export default function WeightForm({ save, day, nowTick, initial, lastKg, onSave
         </div></div>
       <label className="lf"><span>메모</span>
         <textarea rows={4} value={note} onChange={(e) => setNote(e.target.value)} /></label>
-      {tooEarly && <div role="alert" className="lf-err">{LOG_START_MSG}</div>}
+      {time.tooEarly && <div role="alert" className="lf-err">{LOG_START_MSG}</div>}
       {error && <div role="alert" className="lf-err">{error}</div>}
       <div className="lf-actions">
-        <button type="button" className="btn primary" disabled={!valid || busy || !date || tooEarly}
+        <button type="button" className="btn primary" disabled={!valid || busy || !time.ok || time.tooEarly}
           onClick={submit}>
           {initial ? "수정 저장" : "저장"}
         </button>

@@ -32,25 +32,56 @@ test("수정: 기존 기록 값을 쓴다", () => {
   expect(screen.getByLabelText("체중 (kg)")).toHaveValue("88.2");
 });
 
-test("기록 시작일 전 날짜는 안내를 보이고 저장을 막는다", () => {
+test("기록 시작일 전 시각은 안내를 보이고 저장을 막는다", () => {
   render(<WeightForm save={vi.fn()} lastKg={72.4} />);
-  const input = screen.getByLabelText("날짜");
-  expect(input).toHaveAttribute("min", "2026-11-13");
-  fireEvent.change(input, { target: { value: "2026-11-12" } });
+  const input = screen.getByLabelText("측정 시각");
+  expect(input).toHaveAttribute("type", "datetime-local");
+  expect(input).toHaveAttribute("min", "2026-11-13T00:00");
+  fireEvent.change(input, { target: { value: "2026-11-12T23:59" } });
   expect(screen.getByRole("button", { name: "저장" })).toBeDisabled();
   expect(screen.getByRole("alert")).toHaveTextContent("2026년 11월 13일");
-  fireEvent.change(input, { target: { value: "2026-11-13" } });
+  fireEvent.change(input, { target: { value: "2026-11-13T00:00" } });
   expect(screen.getByRole("button", { name: "저장" })).toBeEnabled();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("화살표 키로는 시작일 전 날짜로 바뀌지 않는다", () => {
+test("화살표 키로는 시작일 전 시각으로 바뀌지 않는다", () => {
   render(<WeightForm save={vi.fn()} lastKg={72.4} />);
-  const input = screen.getByLabelText("날짜");
-  fireEvent.change(input, { target: { value: "2026-11-13" } });
+  const input = screen.getByLabelText("측정 시각");
+  fireEvent.change(input, { target: { value: "2026-11-13T08:00" } });
   fireEvent.keyDown(input, { key: "ArrowDown" });
-  fireEvent.change(input, { target: { value: "2026-11-12" } });
-  expect(input).toHaveValue("2026-11-13");
+  fireEvent.change(input, { target: { value: "2026-11-12T08:00" } });
+  expect(input).toHaveValue("2026-11-13T08:00");
+});
+
+test("시각이 비어 있으면 저장을 막는다", () => {
+  render(<WeightForm save={vi.fn()} lastKg={72.4} />);
+  fireEvent.change(screen.getByLabelText("측정 시각"), { target: { value: "" } });
+  expect(screen.getByRole("button", { name: "저장" })).toBeDisabled();
+});
+
+test("고친 측정 시각을 날짜와 시각으로 나눠 저장한다", async () => {
+  const save = vi.fn().mockResolvedValue("w1");
+  render(<WeightForm save={save} lastKg={72.4} />);
+  fireEvent.change(screen.getByLabelText("측정 시각"), { target: { value: "2026-12-10T06:05" } });
+  fireEvent.click(screen.getByRole("button", { name: "저장" }));
+  await vi.waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls[0][0]).toMatchObject({ date: "2026-12-10", time: "06:05" });
+});
+
+test.each([
+  ["시각을 그대로 두면 null을 유지한다", null, { date: "2026-12-03", time: null }],
+  ["시각을 바꾸면 그 시각을 저장한다", "2026-12-03T07:20", { date: "2026-12-03", time: "07:20" }],
+])("시각 없는 지난 기록 수정: %s", async (_name, change, expected) => {
+  const save = vi.fn().mockResolvedValue("w1");
+  render(<WeightForm save={save} initial={{ id: "w1", weight: { date: "2026-12-03", time: null, kg: 89.4 } }} />);
+  const input = screen.getByLabelText("측정 시각");
+  expect(input).toHaveValue("2026-12-03T00:00");
+  expect(screen.getByText(/시각이 없는 기록입니다/)).toBeInTheDocument();
+  if (change) fireEvent.change(input, { target: { value: change } });
+  fireEvent.click(screen.getByRole("button", { name: "수정 저장" }));
+  await vi.waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls[0][0]).toMatchObject(expected);
 });
 
 test("메모를 여러 줄로 입력해 체중과 함께 저장한다", async () => {

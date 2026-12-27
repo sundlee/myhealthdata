@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeName } from "../core/insights";
-import type { WeightIn } from "../core/types";
+import type { BloodPressureIn, WeightIn } from "../core/types";
 import { fromTimestamptz, toTimestamptz } from "../db/convert";
+import type { BloodPressureRow } from "../db/types";
 
 const DAY = 86_400_000;
 const PAGE = 1000;
@@ -24,12 +25,13 @@ export interface MealDraft {
 }
 
 export interface DayEntry {
-  type: "meal" | "supplement" | "weight";
+  type: "meal" | "supplement" | "weight" | "bloodPressure";
   id: string;
   time: string;
   text: string;
   meal?: MealDraft;
   weight?: WeightIn;
+  bloodPressure?: BloodPressureIn;
 }
 
 function check<T>({ data, error }: { data: T; error: { message: string } | null }): T {
@@ -95,6 +97,22 @@ export async function deleteWeight(sb: SupabaseClient, id: string): Promise<void
   check(await sb.from("weights").delete().eq("id", id));
 }
 
+export async function saveBloodPressure(sb: SupabaseClient, b: BloodPressureIn, id?: string): Promise<string> {
+  const row = {
+    measured_on: b.date, measured_time: b.time, systolic: b.systolic, diastolic: b.diastolic, pulse: b.pulse, note: b.note ?? null,
+  };
+  if (id) {
+    check(await sb.from("blood_pressures").update(row).eq("id", id));
+    return id;
+  }
+  const inserted = check(await sb.from("blood_pressures").insert(row).select("id").single()) as { id: string };
+  return inserted.id;
+}
+
+export async function deleteBloodPressure(sb: SupabaseClient, id: string): Promise<void> {
+  check(await sb.from("blood_pressures").delete().eq("id", id));
+}
+
 /** 그 날짜(YYYY-MM-DD)에 붙인 태그. 없으면 빈 목록. */
 export async function loadDayTags(sb: SupabaseClient, date: string): Promise<string[]> {
   const rows = (check(await sb.from("day_tags").select("tags").eq("date", date)) ?? []) as { tags: string[] }[];
@@ -121,11 +139,12 @@ function hhmm(naive: number): string {
 
 export async function listDay(sb: SupabaseClient, date: string): Promise<DayEntry[]> {
   const startNaive = Date.parse(`${date}T00:00:00Z`);
-  const [meals, weights] = await Promise.all([
+  const [meals, weights, pressures] = await Promise.all([
     sb.from("meals").select("id, eaten_at, kind, note, tags, bookmarked, meal_items(position, name, amount)")
       .gte("eaten_at", toTimestamptz(startNaive)).lt("eaten_at", toTimestamptz(startNaive + DAY))
       .order("eaten_at").order("position", { referencedTable: "meal_items" }),
     sb.from("weights").select("id, measured_on, measured_time, kg, note").eq("measured_on", date),
+    sb.from("blood_pressures").select("id, measured_on, measured_time, systolic, diastolic, pulse, note").eq("measured_on", date),
   ]);
   const out: DayEntry[] = [];
   for (const m of (check(meals) ?? []) as any[]) {
@@ -142,6 +161,14 @@ export async function listDay(sb: SupabaseClient, date: string): Promise<DayEntr
     const time = w.measured_time ? String(w.measured_time).slice(0, 5) : null;
     const kg = Number(w.kg);
     out.push({ type: "weight", id: w.id, time: time ?? "", text: `체중 ${kg.toFixed(1)}kg`, weight: { date: w.measured_on, time, kg, note: w.note } });
+  }
+  for (const b of (check(pressures) ?? []) as BloodPressureRow[]) {
+    const time = b.measured_time ? b.measured_time.slice(0, 5) : null;
+    out.push({
+      type: "bloodPressure", id: b.id, time: time ?? "",
+      text: `${b.systolic}/${b.diastolic}mmHg${b.pulse != null ? `, 맥박 ${b.pulse}bpm` : ""}`,
+      bloodPressure: { date: b.measured_on, time, systolic: b.systolic, diastolic: b.diastolic, pulse: b.pulse, note: b.note },
+    });
   }
   return out.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
 }

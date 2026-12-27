@@ -4,7 +4,7 @@ import { Fragment } from "react";
 import type { DayEntry } from "../../lib/data/log";
 import BookmarkIcon from "./BookmarkIcon";
 
-const TYPE_LABEL = { meal: "식사", supplement: "약·영양제", weight: "체중" } as const;
+const TYPE_LABEL = { meal: "식사", supplement: "약·영양제", weight: "체중", bloodPressure: "혈압" } as const;
 
 export default function DayList({ entries, selectedId, onSelect }: {
   entries: DayEntry[];

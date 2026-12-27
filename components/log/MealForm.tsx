@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { KST_MS } from "../../lib/db/convert";
+import { useState } from "react";
 import { isSignedOutError } from "../../lib/supabase/auth-guard";
-import { LOG_START, LOG_START_MSG, suggestNames, type MealDraft } from "../../lib/data/log";
+import { LOG_START_MSG, suggestNames, type MealDraft } from "../../lib/data/log";
 import { addTags } from "../../lib/core/tags";
 import BookmarkIcon from "./BookmarkIcon";
 import TagInput from "./TagInput";
-import { useStepGuard } from "./useStepGuard";
+import TimeField, { useTimeField } from "./TimeField";
 
 type Item = { name: string; amount: string | null };
 
@@ -27,28 +26,8 @@ export interface MealFormProps {
 
 const toInput = (naive: number) => new Date(naive).toISOString().slice(0, 16);
 
-export function defaultTime(day?: string): string {
-  const now = toInput(Date.now() + KST_MS);
-  return day && day !== now.slice(0, 10) ? `${day}T${now.slice(11)}` : now;
-}
-
 export default function MealForm({ kind, save, names, frequent, day, nowTick, initial, onSaved, onDelete }: MealFormProps) {
-  const [time, setTime] = useState(() => (initial ? toInput(initial.draft.eatenAt) : defaultTime(day)));
-  // 사용자가 시각을 직접 고치기 전까지는 탭이 다시 보이거나 포커스를 받을 때 기본 시각을 현재로 갱신한다.
-  const touched = useRef(false);
-  useEffect(() => {
-    if (initial) return;
-    const refresh = () => { if (!touched.current && document.visibilityState !== "hidden") setTime(defaultTime(day)); };
-    document.addEventListener("visibilitychange", refresh);
-    window.addEventListener("focus", refresh);
-    return () => { document.removeEventListener("visibilitychange", refresh); window.removeEventListener("focus", refresh); };
-  }, [initial, day]);
-  useEffect(() => {
-    if (initial || !nowTick) return;
-    touched.current = false;
-    setTime(defaultTime(day));
-  }, [nowTick, initial, day]);
-  const stepGuard = useStepGuard();
+  const time = useTimeField({ initial: initial && toInput(initial.draft.eatenAt), day, nowTick });
   const [items, setItems] = useState<Item[]>(() => initial?.draft.items.map((i) => ({ ...i })) ?? []);
   const [note, setNote] = useState(initial?.draft.note ?? "");
   const [tags, setTags] = useState<string[]>(() => initial?.draft.tags ?? []);
@@ -70,22 +49,17 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
   };
 
   const [confirming, setConfirming] = useState(false);
-  const timeOk = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(time) && Number.isFinite(Date.parse(time + ":00Z"));
-
-  const tooEarly = timeOk && time.slice(0, 10) < LOG_START;
 
   const submit = async () => {
     setBusy(true); setError(null);
     try {
-      const at = !initial && !touched.current ? defaultTime(day) : time;
       await save({
-        eatenAt: Date.parse(at + ":00Z"), kind, note: note.trim() || null, items,
+        eatenAt: Date.parse(time.current() + ":00Z"), kind, note: note.trim() || null, items,
         ...(kind === "meal" ? { tags: addTags(tags, tagText), bookmarked } : {}),
         ...(initial ? { prevEatenAt: initial.draft.eatenAt } : {}),
       }, initial?.id);
       if (!initial) {
-        touched.current = false;
-        setItems([]); setNote(""); setTags([]); setTagText(""); setBookmarked(false); setName(""); setAmount(""); setTime(defaultTime(day));
+        setItems([]); setNote(""); setTags([]); setTagText(""); setBookmarked(false); setName(""); setAmount(""); time.reset();
       }
       onSaved?.();
     } catch (e) {
@@ -115,11 +89,7 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
 
   return (
     <div className="card logform">
-      <label className="lf">
-        <span>먹은 시각</span>
-        <input type="datetime-local" step={60} min={`${LOG_START}T00:00`} value={time} onKeyDown={stepGuard.onKeyDown}
-          onChange={(e) => { if (stepGuard.blocked(time, e.target.value)) return; touched.current = true; setTime(e.target.value); }} />
-      </label>
+      <TimeField label="먹은 시각" field={time} />
 
       {kind === "meal" && (
         <button type="button" className="btn lf-bm" aria-pressed={bookmarked} onClick={() => setBookmarked((b) => !b)}>
@@ -176,11 +146,11 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
         <textarea rows={4} value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
 
-      {tooEarly && <div role="alert" className="lf-err">{LOG_START_MSG}</div>}
+      {time.tooEarly && <div role="alert" className="lf-err">{LOG_START_MSG}</div>}
       {error && <div role="alert" className="lf-err">{error}</div>}
 
       <div className="lf-actions">
-        <button type="button" className="btn primary" disabled={items.length === 0 || !timeOk || tooEarly || busy} onClick={submit}>
+        <button type="button" className="btn primary" disabled={items.length === 0 || !time.ok || time.tooEarly || busy} onClick={submit}>
           {initial ? "수정 저장" : "저장"}
         </button>
         {initial && onDelete && (

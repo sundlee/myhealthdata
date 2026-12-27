@@ -10,6 +10,10 @@ export interface MealItemRow { id: string; meal_id: string; position: number; na
 export interface WeightRow {
   id: string; measured_on: string; measured_time: string | null; kg: number; note: string | null; legacy_key: string | null;
 }
+export interface BloodPressureRow {
+  id: string; measured_on: string; measured_time: string | null;
+  systolic: number; diastolic: number; pulse: number | null; note: string | null;
+}
 export interface DayNoteRow { date: string; note: string }
 export interface UploadRow {
   id: string; kind: "clarity" | "health"; uploaded_at: string; rows: number;

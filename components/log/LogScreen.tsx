@@ -3,20 +3,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KST_MS, kstDate } from "../../lib/db/convert";
 import {
-  deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadDayTags, loadItemHistory, saveDayTags, saveMeal, saveWeight,
+  deleteBloodPressure, deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadDayTags, loadItemHistory,
+  saveBloodPressure, saveDayTags, saveMeal, saveWeight,
   LOG_START, LOG_START_MSG, type DayEntry,
 } from "../../lib/data/log";
 import { isSignedOutError, withAuth } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
+import BloodPressureForm from "./BloodPressureForm";
 import DayList from "./DayList";
 import DayTags from "./DayTags";
 import MealForm from "./MealForm";
 import WeightForm from "./WeightForm";
 import { useStepGuard } from "./useStepGuard";
 
-type Tab = "meal" | "supplement" | "weight";
+type Tab = "meal" | "supplement" | "weight" | "bloodPressure";
 const TABS: { id: Tab; label: string }[] = [
   { id: "meal", label: "식사" }, { id: "supplement", label: "약·영양제" }, { id: "weight", label: "체중" },
+  { id: "bloodPressure", label: "혈압" },
 ];
 const DAY = 86_400_000;
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -109,6 +112,7 @@ export default function LogScreen() {
   const removed = () => { setEditing(null); toast("✓ 삭제했습니다"); void reload(); };
   const saveM = useCallback((d: Parameters<typeof saveMeal>[1], id?: string) => withAuth(sb, () => saveMeal(sb, d, id)), [sb]);
   const saveW = useCallback((w: Parameters<typeof saveWeight>[1], id?: string) => withAuth(sb, () => saveWeight(sb, w, id)), [sb]);
+  const saveB = useCallback((b: Parameters<typeof saveBloodPressure>[1], id?: string) => withAuth(sb, () => saveBloodPressure(sb, b, id)), [sb]);
 
   // 날짜 태그의 읽기와 쓰기를 차례로 한다. 저장이 끝나기 전에 날짜를 옮겼다 돌아와도 옛 태그를 읽지 않는다.
   const tagQueue = useRef<Promise<unknown>>(Promise.resolve());
@@ -157,6 +161,10 @@ export default function LogScreen() {
         <WeightForm key={edit?.id ?? `new-${date}-${weightSaves}`} save={saveW} day={date} nowTick={nowTick} lastKg={lastKg}
           initial={edit?.weight ? { id: edit.id, weight: edit.weight } : undefined}
           onSaved={edit ? done : weightDone} onDelete={async (id) => { await withAuth(sb, () => deleteWeight(sb, id)); removed(); }} />
+      ) : tab === "bloodPressure" ? (
+        <BloodPressureForm key={edit?.id ?? `new-${date}`} save={saveB} day={date} nowTick={nowTick}
+          initial={edit?.bloodPressure ? { id: edit.id, bloodPressure: edit.bloodPressure } : undefined}
+          onSaved={done} onDelete={async (id) => { await withAuth(sb, () => deleteBloodPressure(sb, id)); removed(); }} />
       ) : (
         <MealForm key={`${tab}-${edit?.id ?? `new-${date}`}`} kind={tab} save={saveM} day={date} nowTick={nowTick}
           names={history.names} frequent={history.frequent[tab]}

@@ -13,6 +13,7 @@ const rows: Record<string, () => Record<string, unknown>> = {
   meals: () => ({ user_id: uid(), eaten_at: "2026-12-13T12:00:00+09:00", kind: "meal" }),
   meal_items: () => ({ user_id: uid(), meal_id: uid(), position: 0, name: "x" }),
   weights: () => ({ user_id: uid(), measured_on: "2026-12-13", kg: 80 }),
+  blood_pressures: () => ({ user_id: uid(), measured_on: "2026-12-13", systolic: 120, diastolic: 80 }),
   day_notes: () => ({ user_id: uid(), date: "2026-12-13", note: "x" }),
   day_tags: () => ({ user_id: uid(), date: "2026-12-13", tags: ["x"] }),
   cgm_readings: () => ({ user_id: uid(), t: "2026-12-13T12:00:00+09:00", g: 100, transmitter_id: "x" }),

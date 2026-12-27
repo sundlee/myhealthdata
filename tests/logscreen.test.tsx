@@ -96,19 +96,17 @@ test("오늘 버튼: 이미 오늘이면 직접 고친 시각만 현재로 바�
   } finally { vi.useRealTimers(); }
 });
 
-test("오늘 버튼: 체중 폼의 날짜와 시각도 현재로 바꾼다", async () => {
+test.each(["체중", "혈압"])("오늘 버튼: %s 폼의 측정 시각도 현재로 바꾼다", async (name) => {
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
     at("2026-12-19T07:30:00+09:00");
     await open();
-    await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "체중" })); });
-    const date = screen.getAllByLabelText("날짜")[1];
-    fireEvent.change(date, { target: { value: "2026-12-10" } });
-    fireEvent.change(screen.getByLabelText("시각"), { target: { value: "06:00" } });
+    await act(async () => { fireEvent.click(screen.getByRole("tab", { name })); });
+    const time = screen.getByLabelText("측정 시각");
+    fireEvent.change(time, { target: { value: "2026-12-10T06:00" } });
     at("2026-12-19T09:15:00+09:00");
     await clickToday();
-    expect(date).toHaveValue("2026-12-19");
-    expect(screen.getByLabelText("시각")).toHaveValue("09:15");
+    expect(time).toHaveValue("2026-12-19T09:15");
   } finally { vi.useRealTimers(); }
 });
 
@@ -134,4 +132,18 @@ test("날짜 태그: 저장이 끝나기 전에 날짜를 옮겼다 돌아와도
   await set(input, "2026-12-01");
   await act(async () => { finish(); });
   expect(screen.getByText("회식")).toBeInTheDocument();
+});
+
+test("혈압 탭은 체중 탭 오른쪽에 있고, 목록에서 고르면 수정 폼을 연다", async () => {
+  vi.mocked(listDay).mockResolvedValueOnce([{
+    type: "bloodPressure", id: "b1", time: "07:10", text: "120/80mmHg",
+    bloodPressure: { date: "2026-12-13", time: "07:10", systolic: 120, diastolic: 80, pulse: null, note: null },
+  }]);
+  await open();
+  expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["식사", "약·영양제", "체중", "혈압"]);
+  await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "혈압" })); });
+  expect(screen.getByLabelText("수축기 혈압 (mmHg)")).toHaveValue("");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: /120\/80mmHg/ })); });
+  expect(screen.getByLabelText("수축기 혈압 (mmHg)")).toHaveValue("120");
+  expect(screen.getByRole("button", { name: "수정 저장" })).toBeInTheDocument();
 });

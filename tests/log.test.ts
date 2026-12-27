@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "vitest";
-import { deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadDayTags, loadItemHistory, saveDayTags, saveMeal, saveWeight, suggestNames } from "../lib/data/log";
+import { deleteBloodPressure, deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadDayTags, loadItemHistory, saveBloodPressure, saveDayTags, saveMeal, saveWeight, suggestNames } from "../lib/data/log";
 import { toTimestamptz } from "../lib/db/convert";
 
 type Row = Record<string, any>;
@@ -159,6 +159,34 @@ test("식사 삭제는 meals 행을 지운다", async () => {
 test("체중 삭제는 id로 지운다", async () => {
   await deleteWeight(fakeSb(), "w1");
   expect(dels).toEqual([{ table: "weights", filters: [["eq", "id", "w1"]] }]);
+});
+
+test("혈압 저장, 수정, 삭제", async () => {
+  db.blood_pressures = [{ id: "b1" }];
+  const b = { date: "2026-12-13", time: "07:10", systolic: 120, diastolic: 80, pulse: 65, note: "아침" };
+  const row = { measured_on: "2026-12-13", measured_time: "07:10", systolic: 120, diastolic: 80, pulse: 65, note: "아침" };
+  await saveBloodPressure(fakeSb(), b);
+  expect(ins.blood_pressures).toEqual([row]);
+  expect(await saveBloodPressure(fakeSb(), { ...b, pulse: null, note: undefined }, "b1")).toBe("b1");
+  expect(ups[0]).toMatchObject({ table: "blood_pressures", id: "b1", row: { ...row, pulse: null, note: null } });
+  await deleteBloodPressure(fakeSb(), "b1");
+  expect(dels).toEqual([{ table: "blood_pressures", filters: [["eq", "id", "b1"]] }]);
+});
+
+test("하루 목록: 혈압을 시각순으로 넣고, 맥박이 없으면 뺀다", async () => {
+  db.weights.push({ id: "w1", measured_on: "2026-12-13", measured_time: "07:30:00", kg: 88 });
+  db.blood_pressures = [
+    { id: "b2", measured_on: "2026-12-13", measured_time: "21:00:00", systolic: 118, diastolic: 76, pulse: null, note: null },
+    { id: "b1", measured_on: "2026-12-13", measured_time: "07:10:00", systolic: 120, diastolic: 80, pulse: 65, note: "아침" },
+    { id: "bx", measured_on: "2026-12-12", measured_time: null, systolic: 120, diastolic: 80, pulse: null, note: null },
+  ];
+  const res = await listDay(fakeSb(), "2026-12-13");
+  expect(res.map((e) => [e.type, e.id, e.time, e.text])).toEqual([
+    ["bloodPressure", "b1", "07:10", "120/80mmHg, 맥박 65bpm"],
+    ["weight", "w1", "07:30", "체중 88.0kg"],
+    ["bloodPressure", "b2", "21:00", "118/76mmHg"],
+  ]);
+  expect(res[0].bloodPressure).toEqual({ date: "2026-12-13", time: "07:10", systolic: 120, diastolic: 80, pulse: 65, note: "아침" });
 });
 
 test("하루 목록: 시각순, 시각 없는 체중이 먼저, 전체 기록 포함", async () => {
