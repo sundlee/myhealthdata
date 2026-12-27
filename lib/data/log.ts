@@ -229,7 +229,8 @@ export function frequentItems(
     .map(([name, a]) => ({ name, amount: a.amount }));
 }
 
-async function paged<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {
+/** 끝까지 1000행씩 나눠 읽는다. */
+export async function paged<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {
   const all: T[] = [];
   for (let from = 0; ; from += PAGE) {
     const rows = (check(await page(from, from + PAGE - 1)) ?? []) as T[];

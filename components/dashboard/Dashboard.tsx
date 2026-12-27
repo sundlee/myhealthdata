@@ -6,8 +6,10 @@ import { buildPayload, parseClarity, parseHealth, splitSensors, type Payload } f
 import { weightByDate } from "../../lib/core/overlay";
 import { labelWindow } from "../../lib/core/window";
 import { periodText, redrawCharts, renderDashboard, renderRecords, sourceText } from "../../lib/dashboard/render";
-import { loadWindow, type Loaded } from "../../lib/data/load";
+import { loadRecords, toCsv } from "../../lib/data/export";
+import type { Loaded } from "../../lib/data/load";
 import { uploadClarity, uploadHealth } from "../../lib/data/upload";
+import { invalidateWindow, sharedWindow } from "../../lib/data/window-cache";
 import { fromTimestamptz, kstDate, KST_MS } from "../../lib/db/convert";
 import { isSignedOutError, withAuth } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
@@ -46,9 +48,9 @@ export default function Dashboard() {
   /** 다시 불러온다. 실패하면 이전 화면을 그대로 두고 오류 문구 목록을 돌려준다. */
   const refresh = useCallback(async (): Promise<string[]> => {
     const now = Date.now() + KST_MS;
-    let l: Loaded;
+    let l: Loaded, at: number;
     try {
-      l = await withAuth(sb, () => loadWindow(sb, now));
+      ({ loaded: l, at } = await withAuth(sb, () => sharedWindow(sb, now)));
     } catch (e) {
       if (isSignedOutError(e)) return [];
       setLoadError(errText(e));
@@ -58,7 +60,7 @@ export default function Dashboard() {
     let p: Payload | null = null;
     if (l.readings.length) {
       try {
-        p = labelWindow(buildPayload(l.readings, l.health, naiveText(now)));
+        p = labelWindow(buildPayload(l.readings, l.health, naiveText(at)));
       } catch (e) {
         errors.push("! 데이터를 계산하지 못했습니다: " + errText(e));
       }
@@ -109,6 +111,7 @@ export default function Dashboard() {
         }
       }
       setProgress({ pct: 100 * FILES_SHARE, text: "대시보드를 새로 그리는 중…" });
+      invalidateWindow();
       const errors = await refresh();
       toast([...ok.map(t => "✓ " + t), ...fail.map(t => "! " + t), ...errors].join("\n"));
     } finally {
@@ -116,6 +119,28 @@ export default function Dashboard() {
       setProgress(null);
     }
   }, [sb, refresh, toast]);
+
+  const [exporting, setExporting] = useState(false);
+  const exportRecords = async (type: "csv" | "json") => {
+    setExporting(true);
+    try {
+      const r = await withAuth(sb, () => loadRecords(sb));
+      const now = Date.now() + KST_MS;
+      const file = type === "csv"
+        ? new Blob([toCsv(r)], { type: "text/csv;charset=utf-8" })
+        : new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), ...r }, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(file);
+      a.download = `myhealthdata-${kstDate(now)}.${type}`;
+      a.click();
+      // 바로 지우면 내려받기가 취소되는 브라우저가 있다.
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+    } catch (e) {
+      if (!isSignedOutError(e)) toast("! 내보내지 못했습니다: " + errText(e));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   useEffect(() => {
     refresh().then(errors => { if (errors.length) toast(errors.join("\n")); });
@@ -190,6 +215,8 @@ export default function Dashboard() {
         <div className="sub" id="period">{period}</div>
       </header>
 
+      {!loaded && !loadError && <div className="sub" aria-busy="true">불러오는 중…</div>}
+
       {!loaded && loadError && (
         <div className="loaded" role="alert">데이터를 불러오지 못했습니다: {loadError}</div>
       )}
@@ -228,6 +255,17 @@ export default function Dashboard() {
       )}
 
       <div id="msg" role="status" aria-live="polite" style={{ display: msg ? "block" : "none" }}>{msg}</div>
+
+      {loaded && (
+        <section className="export">
+          <h2>기록 내보내기</h2>
+          <div className="sub">직접 입력한 식사, 약·영양제, 체중, 혈압, 날짜 메모와 태그를 모든 기간에서 내려받습니다. 혈당과 Apple 건강 데이터는 넣지 않습니다.</div>
+          <div className="exbtns">
+            <button className="btn" type="button" disabled={exporting} onClick={() => exportRecords("csv")}>CSV (엑셀)</button>
+            <button className="btn" type="button" disabled={exporting} onClick={() => exportRecords("json")}>JSON (백업)</button>
+          </div>
+        </section>
+      )}
 
       <footer>
         <p>이 페이지는 개인 기록용입니다. 의학적 판단은 의료진과 상의하세요.</p>

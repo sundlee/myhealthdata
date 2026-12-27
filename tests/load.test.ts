@@ -5,6 +5,8 @@ import { toTimestamptz } from "../lib/db/convert";
 /** 메모리 표로 흉내 낸 Supabase 클라이언트. select/eq/gte/order/limit/range만 지원한다. */
 type Row = Record<string, any>;
 let db: Record<string, Row[]>;
+/** 동시에 진행 중인 CGM 요청 수와 그 최댓값 */
+let cgmActive = 0, cgmMax = 0;
 let ranges: { table: string; from: number; to: number }[];
 
 function fakeSb(): any {
@@ -13,8 +15,9 @@ function fakeSb(): any {
       const filters: ((r: Row) => boolean)[] = [];
       const sorts: { col: string; asc: boolean }[] = [];
       let lim: [number, number] | null = null;
+      let counted = false;
       const q: any = {
-        select: () => q,
+        select: (_c: string, o?: { count?: string }) => { counted = !!o?.count; return q; },
         eq: (c: string, v: any) => { filters.push(r => r[c] === v); return q; },
         gte: (c: string, v: any) => { filters.push(r => r[c] >= v); return q; },
         lt: (c: string, v: any) => { filters.push(r => r[c] < v); return q; },
@@ -26,9 +29,12 @@ function fakeSb(): any {
           for (const { col, asc } of sorts.slice().reverse()) {
             rows = rows.slice().sort((x, y) => (x[col] < y[col] ? -1 : x[col] > y[col] ? 1 : 0) * (asc ? 1 : -1));
           }
+          const count = counted ? rows.length : null;
           if (lim) rows = rows.slice(lim[0], lim[1] + 1);
           rows = rows.slice(0, 1000); // 서버의 한 번 응답 최대 행 수
-          return Promise.resolve({ data: rows, error: null }).then(res, rej);
+          const cgm = table === "cgm_readings" ? 1 : 0;
+          cgmMax = Math.max(cgmMax, cgmActive += cgm);
+          return new Promise(r => setTimeout(r, 0)).then(() => { cgmActive -= cgm; return { data: rows, error: null, count }; }).then(res, rej);
         },
       };
       return q;
@@ -40,7 +46,7 @@ const NOW = Date.parse("2026-12-13T15:30:00Z"); // naive
 const START = Date.parse("2026-09-14T00:00:00Z");
 
 beforeEach(() => {
-  ranges = [];
+  ranges = []; cgmActive = 0; cgmMax = 0;
   db = { cgm_readings: [], health_daily: [], meals: [], weights: [], blood_pressures: [], day_notes: [], uploads: [] };
 });
 
@@ -129,4 +135,23 @@ test("health exportDay는 모든 health 업로드 중 가장 늦은 export_day",
   );
   const res = await loadWindow(fakeSb(), NOW);
   expect(res.health?.exportDay).toBe("2026-12-13");
+});
+
+test("CGM 두 번째 묶음부터는 동시에, 한 번에 6개까지만 요청하고 순서를 지킨다", async () => {
+  for (let i = 0; i < 9500; i++) {
+    db.cgm_readings.push({ t: toTimestamptz(START + i * 300000), g: 100, transmitter_id: "A", transmitter_secs: i * 300 });
+  }
+  const res = await loadWindow(fakeSb(), NOW);
+  expect(res.readings.map(r => r.t)).toEqual(db.cgm_readings.map((_, i) => START + i * 300000));
+  const cgm = ranges.filter(r => r.table === "cgm_readings").map(r => r.from);
+  expect(cgm).toEqual([0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000]);
+  expect(cgmMax).toBe(6);
+});
+
+test("CGM이 정확히 1000행이면 한 번만 읽는다", async () => {
+  for (let i = 0; i < 1000; i++) {
+    db.cgm_readings.push({ t: toTimestamptz(START + i * 300000), g: 100, transmitter_id: "A", transmitter_secs: i * 300 });
+  }
+  expect((await loadWindow(fakeSb(), NOW)).readings).toHaveLength(1000);
+  expect(ranges.filter(r => r.table === "cgm_readings")).toHaveLength(1);
 });

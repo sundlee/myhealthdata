@@ -3,14 +3,18 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ loadWindow: vi.fn(), uploadClarity: vi.fn(), uploadHealth: vi.fn(), withAuth: vi.fn() }));
+const mocks = vi.hoisted(() => ({ loadWindow: vi.fn(), uploadClarity: vi.fn(), uploadHealth: vi.fn(), withAuth: vi.fn(), loadRecords: vi.fn() }));
 vi.mock("../lib/supabase/client", () => ({ createBrowserSupabase: () => ({}) }));
 vi.mock("../lib/data/load", () => ({ loadWindow: mocks.loadWindow }));
+vi.mock("../lib/data/export", async original => ({
+  ...(await original<typeof import("../lib/data/export")>()), loadRecords: mocks.loadRecords,
+}));
 vi.mock("../lib/data/upload", () => ({ uploadClarity: mocks.uploadClarity, uploadHealth: mocks.uploadHealth }));
 vi.mock("../lib/supabase/auth-guard", async original => ({
   ...(await original<typeof import("../lib/supabase/auth-guard")>()), withAuth: mocks.withAuth,
 }));
 import Dashboard from "../components/dashboard/Dashboard";
+import { invalidateWindow } from "../lib/data/window-cache";
 import { SignedOutError } from "../lib/supabase/auth-guard";
 
 const EMPTY = { readings: [], health: null, meals: [], weights: [], bloodPressures: [], notes: {} };
@@ -33,6 +37,7 @@ const value = () => Number(screen.getByRole("progressbar").getAttribute("aria-va
 const loadButton = () => screen.getByRole("button", { name: "새 파일 불러오기" });
 
 beforeEach(() => {
+  invalidateWindow();
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   mocks.withAuth.mockReset().mockImplementation((_sb: unknown, fn: () => unknown) => fn());
   mocks.loadWindow.mockReset().mockResolvedValue(EMPTY);
@@ -115,4 +120,41 @@ test("혈당 데이터가 없어도 혈압 기록이 있으면 보여주고, 파
   });
   await open();
   expect(await screen.findByText("121/79")).toBeInTheDocument();
+});
+
+test("처음 불러오는 동안 안내를 보여준다", async () => {
+  const first = deferred<typeof EMPTY>();
+  mocks.loadWindow.mockReturnValue(first.promise);
+  render(<Dashboard />);
+  expect(screen.getByText("불러오는 중…")).toBeInTheDocument();
+  await act(async () => first.resolve(EMPTY));
+  expect(screen.queryByText("불러오는 중…")).toBeNull();
+});
+
+test("파일을 올리면 공유한 데이터를 버리고 새로 읽는다", async () => {
+  const pick = await open();
+  expect(mocks.loadWindow).toHaveBeenCalledTimes(1);
+  pick([csvFile()]);
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("측정값 1개 저장"));
+  expect(mocks.loadWindow).toHaveBeenCalledTimes(2);
+});
+
+test("내보내기: 고른 형식의 파일을 내려받는다", async () => {
+  mocks.loadRecords.mockResolvedValue({ meals: [], weights: [], bloodPressures: [], dayNotes: [], dayTags: [] });
+  const names: string[] = [];
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+  await open();
+  for (const name of ["CSV (엑셀)", "JSON (백업)"]) {
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+  }
+  expect(names).toEqual([expect.stringMatching(/^myhealthdata-\d{4}-\d\d-\d\d\.csv$/), expect.stringMatching(/\.json$/)]);
+  click.mockRestore();
+});
+
+test("내보내기가 실패하면 알린다", async () => {
+  mocks.loadRecords.mockRejectedValue(new Error("boom"));
+  await open();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "CSV (엑셀)" })); });
+  expect(screen.getByRole("status")).toHaveTextContent("내보내지 못했습니다: boom");
 });

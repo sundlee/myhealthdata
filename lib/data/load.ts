@@ -24,6 +24,25 @@ function rows<T>({ data, error }: { data: unknown; error: { message: string } | 
   return (data ?? []) as T[];
 }
 
+/** 한 번에 보내는 요청 수 */
+const PARALLEL = 6;
+type Page = PromiseLike<{ data: unknown; error: { message: string } | null; count: number | null }>;
+
+/** 서버가 한 번에 1000행까지만 주므로 나눠 읽는다. 첫 응답의 전체 행 수로 나머지를 동시에 요청한다. */
+async function readAll<T>(page: (from: number, to: number) => Page): Promise<T[]> {
+  const first = await page(0, CHUNK - 1);
+  const out = rows<T>(first);
+  if (out.length < CHUNK) return out;
+  if (first.count == null) throw new Error("전체 행 수를 확인하지 못했습니다.");
+  const starts: number[] = [];
+  for (let i = CHUNK; i < first.count; i += CHUNK) starts.push(i);
+  for (let i = 0; i < starts.length; i += PARALLEL) {
+    const got = await Promise.all(starts.slice(i, i + PARALLEL).map(s => page(s, s + CHUNK - 1)));
+    for (const g of got) for (const r of rows<T>(g)) out.push(r);
+  }
+  return out;
+}
+
 /** 최근 90일(경계에 걸린 센서는 처음부터)의 혈당, 건강, 식사, 체중, 혈압, 메모를 읽는다. */
 export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<Loaded> {
   const boundary = windowStart(nowNaive);
@@ -40,19 +59,14 @@ export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<
   const start = snapToSensor(boundary, first ? { t: fromTimestamptz(first.t), tid: first.transmitter_id } : null, firstOfTid);
   const startTs = toTimestamptz(start), startDay = kstDate(start);
 
-  // 혈당: 한 번에 최대 1000행이므로 나눠 읽는다.
-  const readings: Reading[] = [];
-  for (let i = 0; ; i += CHUNK) {
-    const page = rows<CgmRow>(await sb.from("cgm_readings")
-      .select("t, g, transmitter_id, transmitter_secs").gte("t", startTs).order("t").range(i, i + CHUNK - 1));
-    for (const r of page) readings.push(rowToReading(r));
-    if (page.length < CHUNK) break;
-  }
-
-  const [healthRows, mealRows, weightRows, priorWeight, pressureRows, noteRows, uploadRows] = await Promise.all([
-    sb.from("health_daily").select("date, metric, value").gte("date", startDay).then(rows<HealthRow>),
-    sb.from("meals").select("id, eaten_at, kind, time_precise, unknown, note, bookmarked, meal_items(position, name, amount)")
-      .gte("eaten_at", startTs).order("eaten_at").then(rows<MealWithItems>),
+  const [cgmRows, healthRows, mealRows, weightRows, priorWeight, pressureRows, noteRows, uploadRows] = await Promise.all([
+    readAll<CgmRow>((a, b) => sb.from("cgm_readings").select("t, g, transmitter_id, transmitter_secs", { count: "exact" })
+      .gte("t", startTs).order("t").range(a, b)),
+    readAll<HealthRow>((a, b) => sb.from("health_daily").select("date, metric, value", { count: "exact" })
+      .gte("date", startDay).order("date").order("metric").range(a, b)),
+    readAll<MealWithItems>((a, b) => sb.from("meals")
+      .select("id, eaten_at, kind, time_precise, unknown, note, bookmarked, meal_items(position, name, amount)", { count: "exact" })
+      .gte("eaten_at", startTs).order("eaten_at").order("id").range(a, b)),
     sb.from("weights").select("measured_on, measured_time, kg").gte("measured_on", startDay)
       .order("measured_on").then(rows<Pick<WeightRow, "measured_on" | "measured_time" | "kg">>),
     // 구간 첫날에 체중이 없을 때 이어 쓸 직전 체중. 같은 날에는 가장 이른 것을 고른다.
@@ -65,6 +79,7 @@ export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<
     sb.from("uploads").select("export_day").eq("kind", "health").then(rows<{ export_day: string | null }>),
   ]);
 
+  const readings: Reading[] = cgmRows.map(rowToReading);
   const health = healthRows.length
     ? rowsToHealth(healthRows.map(r => ({ ...r, value: Number(r.value) })), uploadRows.reduce<string | null>((m, u) => (u.export_day && (!m || u.export_day > m) ? u.export_day : m), null))
     : null;

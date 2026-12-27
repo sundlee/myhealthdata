@@ -8,6 +8,7 @@ import {
   saveBloodPressure, saveDayTags, saveMeal, saveWeight,
   LOG_START, LOG_START_MSG, type DayEntry,
 } from "../../lib/data/log";
+import { invalidateWindow } from "../../lib/data/window-cache";
 import { draftKey, listDrafts, removeDraft, type DraftSlot } from "../../lib/drafts";
 import { isSignedOutError, withAuth } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
@@ -129,8 +130,8 @@ export default function LogScreen() {
 
   // 새 체중을 저장하면 폼을 새로 만들어 최근 체중으로 다시 채운다.
   const weightDone = () => { setWeightSaves((n) => n + 1); done(); };
-  const done = () => { setEditing(null); toast("✓ 저장했습니다"); void reload(); };
-  const removed = () => { setEditing(null); toast("✓ 삭제했습니다"); void reload(); };
+  const done = () => { invalidateWindow(); setEditing(null); toast("✓ 저장했습니다"); void reload(); };
+  const removed = () => { invalidateWindow(); setEditing(null); toast("✓ 삭제했습니다"); void reload(); };
   const saveM = useCallback((d: Parameters<typeof saveMeal>[1], id?: string) => withAuth(sb, () => saveMeal(sb, d, id)), [sb]);
   const saveW = useCallback((w: Parameters<typeof saveWeight>[1], id?: string) => withAuth(sb, () => saveWeight(sb, w, id)), [sb]);
   const saveB = useCallback((b: Parameters<typeof saveBloodPressure>[1], id?: string) => withAuth(sb, () => saveBloodPressure(sb, b, id)), [sb]);

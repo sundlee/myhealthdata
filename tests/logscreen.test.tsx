@@ -3,12 +3,14 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import LogScreen from "../components/log/LogScreen";
+import { invalidateWindow } from "../lib/data/window-cache";
 import { listDay, loadDayRises, loadDayTags, saveDayTags } from "../lib/data/log";
 
 vi.mock("../lib/supabase/client", () => ({ createBrowserSupabase: () => ({}) }));
 vi.mock("../lib/supabase/auth-guard", () => ({
   withAuth: (_sb: unknown, fn: () => unknown) => fn(), isSignedOutError: () => false,
 }));
+vi.mock("../lib/data/window-cache", () => ({ invalidateWindow: vi.fn() }));
 vi.mock("../lib/data/log", async (original) => ({
   ...(await original<typeof import("../lib/data/log")>()),
   listDay: vi.fn().mockResolvedValue([]),
@@ -17,6 +19,8 @@ vi.mock("../lib/data/log", async (original) => ({
   latestWeight: vi.fn().mockResolvedValue(null),
   loadDayTags: vi.fn().mockResolvedValue([]),
   saveDayTags: vi.fn().mockResolvedValue(undefined),
+  deleteMeal: vi.fn().mockResolvedValue(undefined),
+  saveWeight: vi.fn().mockResolvedValue("w1"),
 }));
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -166,4 +170,18 @@ test("상승폭을 읽지 못해도 하루 목록은 보여준다", async () => 
   expect(screen.getByRole("button", { name: /두유/ })).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
   log.mockRestore();
+});
+
+test("기록을 저장하거나 삭제하면 대시보드가 다시 읽도록 한다", async () => {
+  vi.mocked(listDay).mockResolvedValueOnce([mealEntry]);
+  await open();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: /두유/ })); });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "삭제" })); });
+  expect(invalidateWindow).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "삭제 확인" })); });
+  expect(invalidateWindow).toHaveBeenCalledTimes(1);
+  await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "체중" })); });
+  fireEvent.change(screen.getByLabelText("체중 (kg)"), { target: { value: "70" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "저장" })); });
+  expect(invalidateWindow).toHaveBeenCalledTimes(2);
 });

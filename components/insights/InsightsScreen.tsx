@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { EXCLUDE_LABELS, formatRise, mealRises, periodOptions, rankFoods, type ExcludeReason, type FoodRank } from "../../lib/core/insights";
 import { splitSensors } from "../../lib/core/process";
-import { loadWindow, type Loaded } from "../../lib/data/load";
+import type { Loaded } from "../../lib/data/load";
+import { sharedWindow } from "../../lib/data/window-cache";
 import { KST_MS } from "../../lib/db/convert";
 import { isSignedOutError, withAuth } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
@@ -38,8 +39,8 @@ export default function InsightsScreen() {
   const [key, setKey] = useState("all");
 
   useEffect(() => {
-    withAuth(sb, () => loadWindow(sb, Date.now() + KST_MS))
-      .then(setLoaded, (e) => { if (!isSignedOutError(e)) setError(errText(e)); });
+    withAuth(sb, () => sharedWindow(sb, Date.now() + KST_MS))
+      .then((w) => setLoaded(w.loaded), (e) => { if (!isSignedOutError(e)) setError(errText(e)); });
   }, [sb]);
 
   const calc = useMemo(() => {

@@ -60,6 +60,7 @@ th:first-child,td:first-child{text-align:left}
 th{color:var(--ink2);font-weight:500}
 .tablewrap{overflow-x:auto}
 .note{color:var(--ink2);font-size:12px;margin-top:8px}
+.exbtns{display:flex;gap:8px;margin-top:12px}
 footer{margin-top:40px;color:var(--ink2);font-size:12px}
 .filterbar{position:sticky;top:0;z-index:5;background:var(--page);padding:12px 0;margin-top:16px;
   display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-bottom:1px solid var(--grid)}
