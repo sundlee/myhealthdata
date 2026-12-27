@@ -4,10 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildPayload, parseClarity, parseHealth, type Payload } from "../../lib/core/process";
 import { weightByDate } from "../../lib/core/overlay";
 import { labelWindow } from "../../lib/core/window";
-import { periodText, redrawCharts, renderDashboard, sourceText } from "../../lib/dashboard/render";
+import { periodText, redrawCharts, renderDashboard, renderRecords, sourceText } from "../../lib/dashboard/render";
 import { loadWindow, type Loaded } from "../../lib/data/load";
 import { uploadClarity, uploadHealth } from "../../lib/data/upload";
-import { fromTimestamptz, KST_MS } from "../../lib/db/convert";
+import { fromTimestamptz, kstDate, KST_MS } from "../../lib/db/convert";
 import { isSignedOutError, withAuth } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
 
@@ -29,6 +29,8 @@ export default function Dashboard() {
   const msgTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [payload, setPayload] = useState<Payload | null>(null);
+  /** 불러온 날(한국 날짜) */
+  const [today, setToday] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ pct: number; text: string } | null>(null);
   const busyRef = useRef(false);
@@ -60,7 +62,7 @@ export default function Dashboard() {
         errors.push("! 데이터를 계산하지 못했습니다: " + errText(e));
       }
     }
-    setLoaded(l); setPayload(p); setLoadError(null);
+    setLoaded(l); setPayload(p); setToday(kstDate(now)); setLoadError(null);
     return errors;
   }, [sb]);
 
@@ -119,12 +121,13 @@ export default function Dashboard() {
   }, [refresh, toast]);
 
   useEffect(() => {
-    if (payload && loaded && rootRef.current) {
-      renderDashboard(rootRef.current, payload, {
-        meals: loaded.meals, weightByDate: weightByDate(loaded.weights), notes: loaded.notes, bloodPressures: loaded.bloodPressures,
-      });
-    }
-  }, [payload, loaded]);
+    if (!loaded || !rootRef.current) return;
+    const extra = {
+      meals: loaded.meals, weightByDate: weightByDate(loaded.weights), notes: loaded.notes, bloodPressures: loaded.bloodPressures, today,
+    };
+    if (payload) renderDashboard(rootRef.current, payload, extra);
+    else renderRecords(rootRef.current, extra);
+  }, [payload, loaded, today]);
 
   // 화면 폭이나 시스템 테마가 바뀌면 차트를 다시 그린다.
   useEffect(() => {
@@ -166,7 +169,9 @@ export default function Dashboard() {
   }
 
   const onPick = (e: React.ChangeEvent<HTMLInputElement>) => { loadFiles(e.target.files); e.target.value = ""; };
-  const period = payload ? periodText(payload) : loaded ? "불러온 데이터가 없습니다." : "";
+  // 혈당 데이터가 없어도 체중이나 혈압 기록이 있으면 그 부분만 보여준다.
+  const recordsOnly = !payload && !!loaded && (loaded.weights.length > 0 || loaded.bloodPressures.length > 0);
+  const period = payload ? periodText(payload) : loaded ? (recordsOnly ? "혈당 데이터가 없습니다. 체중과 혈압 기록만 보여줍니다." : "불러온 데이터가 없습니다.") : "";
 
   return (
     <main>
@@ -208,6 +213,7 @@ export default function Dashboard() {
       )}
 
       {payload && <div id="dash" ref={rootRef} />}
+      {recordsOnly && <div id="records" ref={rootRef} />}
 
       {progress && (
         <div id="progress">

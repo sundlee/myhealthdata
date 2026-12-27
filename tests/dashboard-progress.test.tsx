@@ -107,3 +107,12 @@ test("처리하는 동안 놓은 파일은 받지 않는다", async () => {
   await waitFor(() => expect(screen.queryByRole("progressbar")).toBeNull());
   expect(mocks.uploadClarity).toHaveBeenCalledTimes(1);
 });
+
+test("혈당 데이터가 없어도 혈압 기록이 있으면 보여주고, 파일 첨부 안내도 유지한다", async () => {
+  const date = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+  mocks.loadWindow.mockResolvedValue({
+    ...EMPTY, bloodPressures: [{ date, time: "00:00", systolic: 121, diastolic: 79, pulse: null, note: null }],
+  });
+  await open();
+  expect(await screen.findByText("121/79")).toBeInTheDocument();
+});

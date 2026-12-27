@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { MealIn } from "../lib/core/types";
-import { renderDashboard } from "../lib/dashboard/render";
+import { redrawCharts, renderDashboard, renderRecords } from "../lib/dashboard/render";
 
 const payload = JSON.parse(readFileSync(join(process.cwd(), "tests/fixtures/payload.golden.json"), "utf8"));
 const meal = (id: string, t: string, bookmarked: boolean): MealIn => ({
@@ -17,7 +17,7 @@ test("혈당 기록: 북마크한 식사의 세로선은 다른 색이고 툴팁
   const root = document.createElement("div");
   document.body.append(root);
   renderDashboard(root, payload, {
-    meals: [meal("보통", "2026-11-02T08:00", false), meal("특식", "2026-11-03T08:00", true)], weightByDate: {}, notes: {}, bloodPressures: [],
+    meals: [meal("보통", "2026-11-02T08:00", false), meal("특식", "2026-11-03T08:00", true)], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [],
   });
   const trace = root.querySelector("#trace")!;
   expect(trace.querySelectorAll('line[stroke="orange"]')).toHaveLength(1);
@@ -41,7 +41,7 @@ test("혈당 기록: 식사 툴팁 맨 아래에 메모를 적고, 메모가 없
       { ...meal("두유", "2026-11-02T08:00", false), note: "첫 줄\n<b>둘째</b>" },
       meal("오이", "2026-11-03T08:00", false),
       { ...meal("감자", "2026-11-03T12:00", false), note: "  " },
-    ], weightByDate: {}, notes: {}, bloodPressures: [],
+    ], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [],
   });
   const hits = root.querySelectorAll('#trace line[stroke="transparent"]');
   const tip = root.querySelector("#trace .tip")!;
@@ -58,7 +58,7 @@ test("BMI: 체중을 잰 날만 점을 찍고, 툴팁에 이어 쓴 체중의 �
   document.documentElement.style.setProperty("--bmi", "green");
   const root = document.createElement("div");
   document.body.append(root);
-  renderDashboard(root, payload, { meals: [], weightByDate: { "2026-11-01": 90.25, "2026-11-03": 86.64 }, notes: {}, bloodPressures: [] });
+  renderDashboard(root, payload, { meals: [], weightByDate: { "2026-11-01": 90.25, "2026-11-03": 86.64 }, notes: {}, today: "2026-11-04", bloodPressures: [] });
   // "아침 혈당…" 섹션 바로 다음에 BMI 섹션이 따로 있다.
   const titles = [...root.querySelectorAll("h2")].map(h => h.textContent);
   expect(titles[titles.indexOf("아침 혈당, 일 평균, 수면 시간") + 1]).toBe("BMI");
@@ -84,7 +84,7 @@ test("BMI: 체중을 잰 날만 점을 찍고, 툴팁에 이어 쓴 체중의 �
 test("BMI: 체중 기록이 없으면 안내를 보이고 그래프를 그리지 않는다", () => {
   const root = document.createElement("div");
   document.body.append(root);
-  renderDashboard(root, payload, { meals: [], weightByDate: {}, notes: {}, bloodPressures: [] });
+  renderDashboard(root, payload, { meals: [], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [] });
   expect(root.querySelector("#bmi svg")).toBeNull();
   expect(root.querySelector("#bmiDesc")!.textContent).toContain("체중 기록이 없습니다");
   expect(root.querySelector("#morning .tip")).not.toBeNull();
@@ -98,7 +98,7 @@ test("혈압: BMI 섹션 바로 아래에 구간 안의 측정값을 모두 그�
   document.documentElement.style.setProperty("--s2", "orange");
   const root = document.createElement("div");
   document.body.append(root);
-  renderDashboard(root, payload, { meals: [], weightByDate: {}, notes: {}, bloodPressures: [
+  renderDashboard(root, payload, { meals: [], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [
     bp("2026-10-01", "07:00", 200, 150, 150),
     bp("2026-11-02", "06:00", 120, 80, 60, "<b>아침</b>"),
     bp("2026-11-02", "18:00", 131, 85, null),
@@ -129,15 +129,56 @@ test("혈압: BMI 섹션 바로 아래에 구간 안의 측정값을 모두 그�
 test("혈압: 맥박 기록이 없으면 평균 맥박을 비운다", () => {
   const root = document.createElement("div");
   document.body.append(root);
-  renderDashboard(root, payload, { meals: [], weightByDate: {}, notes: {}, bloodPressures: [bp("2026-11-02", "06:00", 120, 80, null)] });
+  renderDashboard(root, payload, { meals: [], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [bp("2026-11-02", "06:00", 120, 80, null)] });
   expect([...root.querySelectorAll("#bpTiles .v")].map(e => e.textContent)).toEqual(["120/80mmHg", "–", "1회"]);
 });
 
 test("혈압: 구간 안에 기록이 없으면 안내를 보이고 그래프를 그리지 않는다", () => {
   const root = document.createElement("div");
   document.body.append(root);
-  renderDashboard(root, payload, { meals: [], weightByDate: {}, notes: {}, bloodPressures: [bp("2026-10-01", "07:00", 120, 80, null)] });
+  renderDashboard(root, payload, { meals: [], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [bp("2026-10-01", "07:00", 120, 80, null)] });
   expect(root.querySelector("#bp svg")).toBeNull();
   expect(root.querySelector<HTMLElement>("#bpCard")!.hidden).toBe(true);
   expect(root.querySelector("#bpDesc")!.textContent).toContain("혈압 기록이 없습니다");
+});
+
+/** 마지막 혈당 측정일(11/4) 뒤의 기록 */
+const later = { meals: [], weightByDate: { "2026-11-10": 90 }, notes: {}, today: "2026-11-12", bloodPressures: [bp("2026-11-10", "07:00", 120, 80, null)] };
+const mount = () => { const el = document.createElement("div"); document.body.append(el); return el; };
+const hidden = (el: HTMLElement, id: string) => el.querySelector<HTMLElement>("#" + id)!.hidden;
+
+test("최근 90일 보기: 마지막 혈당 측정일 뒤의 혈압과 BMI도 오늘까지 보여준다", () => {
+  localStorage.removeItem("view");
+  const root = mount();
+  renderDashboard(root, payload, later);
+  expect(hidden(root, "bpCard")).toBe(false);
+  expect(root.querySelector("#bpTiles .v")!.textContent).toBe("120/80mmHg");
+  expect(hidden(root, "bmiCard")).toBe(false);
+});
+
+test("최근 90일 보기: 마지막 혈당 측정일 뒤의 걸음 수도 보여준다", () => {
+  localStorage.removeItem("view");
+  const root = mount();
+  const p = structuredClone(payload);
+  p.healthFrom = "2026-11-02";
+  p.health.steps = [["2026-11-03", 1000], ["2026-11-10", 3000]];
+  renderDashboard(root, p, later);
+  expect(root.querySelector("#stepsAvg")!.textContent).toBe("평균 2,000 걸음 · 2일 기록");
+});
+
+test("센서별 보기: 센서 기간 밖의 혈압은 보여주지 않는다", () => {
+  const root = mount();
+  localStorage.setItem("view", payload.views[1].key);
+  try { renderDashboard(root, payload, later); } finally { localStorage.removeItem("view"); }
+  expect(hidden(root, "bpCard")).toBe(true);
+});
+
+test("혈당 데이터가 없어도 최근 90일의 혈압과 BMI를 그리고, 다시 그려도 유지한다", () => {
+  const root = mount();
+  renderRecords(root, { ...later, bloodPressures: [bp("2026-07-01", "07:00", 180, 100, null), ...later.bloodPressures] });
+  redrawCharts();
+  expect(root.querySelector("#bpTiles .v")!.textContent).toBe("120/80mmHg");
+  expect(root.querySelector("#bp svg")).not.toBeNull();
+  expect(root.querySelector("#bmi svg")).not.toBeNull();
+  expect(root.querySelector("#trace")).toBeNull();
 });
