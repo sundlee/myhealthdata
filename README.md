@@ -19,6 +19,7 @@ Next.js(App Router, TypeScript)와 Supabase로 만든다.
 배포 주소: https://myhealthdata-beta.vercel.app
 
 - Vercel에 배포한다. `main` 브랜치에 푸시하면 production이 자동으로 다시 배포된다.
+- 배포할 때 테스트를 먼저 실행한다. 테스트가 실패하면 배포하지 않는다. 이 설정은 `vercel.json`에 있다.
 - 보호가 두 겹이다.
   1. Vercel Deployment Protection. 사이트를 열려면 Vercel 계정으로 로그인한다.
   2. 앱 로그인. 이메일 매직 링크로 로그인한다.
@@ -108,6 +109,12 @@ Node 22.18 이상이 필요하다.
 
 `npm test`를 실행한다.
 RLS 통합 테스트는 환경 변수가 있을 때만 실행된다.
+배포할 때는 `npm run test:deploy`를 실행한다. 실제 Supabase에 접속하는 RLS 통합 테스트는 뺀다.
+
+## 작성 중인 기록
+
+기록 화면은 저장하지 않은 입력을 브라우저(localStorage)에 임시 저장한다.
+기록을 저장하면 임시 저장을 지운다. 7일이 지난 임시 저장도 지운다.
 
 ## 개인정보
 

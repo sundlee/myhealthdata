@@ -24,6 +24,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:deploy": "vitest run --exclude \"tests/**/*.int.test.ts\""
   }
 }
