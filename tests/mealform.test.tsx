@@ -254,3 +254,23 @@ test("북마크 버튼은 먹은 시각 바로 아래에 있다", () => {
   render(<MealForm kind="meal" save={vi.fn()} names={[]} frequent={[]} />);
   expect(screen.getByLabelText("먹은 시각").closest("label")!.nextElementSibling).toBe(screen.getByRole("button", { name: "북마크" }));
 });
+
+test("시각이 부정확한 식사는 시각을 바꾸지 않고 정확하다고 저장할 수 있다", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn().mockResolvedValue("m1");
+  const { id, draft } = draftOf();
+  render(<MealForm kind="meal" save={save} names={[]} frequent={[]} initial={{ id, draft: { ...draft, timePrecise: false } }} />);
+  const button = screen.getByRole("button", { name: "이 시각이 정확함" });
+  expect(button).toHaveAttribute("aria-pressed", "false");
+  await user.click(button);
+  expect(button).toHaveAttribute("aria-pressed", "true");
+  await user.click(screen.getByRole("button", { name: "수정 저장" }));
+  expect(save.mock.calls[0][0]).toMatchObject({ timePrecise: true, eatenAt: draft.eatenAt });
+});
+
+test("시각이 정확한 식사와 새 식사에는 시각 확인 버튼이 없다", () => {
+  const { id, draft } = draftOf();
+  render(<MealForm kind="meal" save={vi.fn()} names={[]} frequent={[]} initial={{ id, draft: { ...draft, timePrecise: true } }} />);
+  render(<MealForm kind="meal" save={vi.fn()} names={[]} frequent={[]} />);
+  expect(screen.queryByRole("button", { name: "이 시각이 정확함" })).toBeNull();
+});

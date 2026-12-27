@@ -32,6 +32,9 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
   const [note, setNote] = useState(initial?.draft.note ?? "");
   const [tags, setTags] = useState<string[]>(() => initial?.draft.tags ?? []);
   const [bookmarked, setBookmarked] = useState(initial?.draft.bookmarked ?? false);
+  // 시각이 부정확한 지난 기록만 확인을 받는다.
+  const imprecise = kind === "meal" && initial?.draft.timePrecise === false;
+  const [confirmed, setConfirmed] = useState(false);
   const [tagText, setTagText] = useState("");
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -57,6 +60,7 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
         eatenAt: Date.parse(time.current() + ":00Z"), kind, note: note.trim() || null, items,
         ...(kind === "meal" ? { tags: addTags(tags, tagText), bookmarked } : {}),
         ...(initial ? { prevEatenAt: initial.draft.eatenAt } : {}),
+        ...(imprecise && confirmed ? { timePrecise: true } : {}),
       }, initial?.id);
       if (!initial) {
         setItems([]); setNote(""); setTags([]); setTagText(""); setBookmarked(false); setName(""); setAmount(""); time.reset();
@@ -90,6 +94,13 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
   return (
     <div className="card logform">
       <TimeField label="먹은 시각" field={time} />
+      {imprecise && (
+        <>
+          <div className="sub">시각이 부정확한 기록입니다. 시각을 고치거나, 맞으면 아래 버튼을 누르고 저장하세요.</div>
+          <button type="button" className={`btn${confirmed ? " primary" : ""}`} aria-pressed={confirmed}
+            onClick={() => setConfirmed((c) => !c)}>이 시각이 정확함</button>
+        </>
+      )}
 
       {kind === "meal" && (
         <button type="button" className="btn lf-bm" aria-pressed={bookmarked} onClick={() => setBookmarked((b) => !b)}>

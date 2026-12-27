@@ -1,8 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { normalizeName } from "../core/insights";
+import { mealRises, normalizeName, WINDOW_MIN, BASELINE_MIN, type MealRise } from "../core/insights";
+import { splitSensors } from "../core/process";
 import type { BloodPressureIn, WeightIn } from "../core/types";
-import { fromTimestamptz, toTimestamptz } from "../db/convert";
-import type { BloodPressureRow } from "../db/types";
+import { fromTimestamptz, rowToReading, toTimestamptz } from "../db/convert";
+import type { BloodPressureRow, CgmRow, MealRow } from "../db/types";
 
 const DAY = 86_400_000;
 const PAGE = 1000;
@@ -20,6 +21,8 @@ export interface MealDraft {
   tags?: string[];
   /** 없으면 저장된 북마크를 건드리지 않는다. */
   bookmarked?: boolean;
+  /** 먹은 시각이 정확한가. 저장할 때 true이면 시각을 바꾸지 않아도 정확한 시각으로 한다. */
+  timePrecise?: boolean;
   /** 수정할 때 원래 저장돼 있던 시각. 시각을 바꿨을 때만 time_precise를 true로 한다. */
   prevEatenAt?: number;
 }
@@ -53,13 +56,13 @@ export async function saveMeal(sb: SupabaseClient, d: MealDraft, id?: string): P
   if (id) {
     // 새 항목을 넣은 뒤에만 옛 항목을 지운다. 중간에 실패해도 식사가 항목 없이 남지 않는다.
     const old = (check(await sb.from("meal_items").select("id").eq("meal_id", id)) ?? []) as { id: string }[];
-    // 항목이 있어야 저장되므로 unknown은 항상 해제한다. 시각을 직접 고쳤을 때만 정확한 시각으로 본다.
+    // 항목이 있어야 저장되므로 unknown은 항상 해제한다. 시각을 직접 고쳤거나 정확하다고 확인했을 때만 정확한 시각으로 본다.
     const timeChanged = d.prevEatenAt !== undefined && d.prevEatenAt !== d.eatenAt;
     check(await sb.from("meals").update({
       eaten_at: toTimestamptz(d.eatenAt), kind: d.kind, note: d.note, unknown: false,
       ...(d.tags ? { tags: d.tags } : {}),
       ...(d.bookmarked !== undefined ? { bookmarked: d.bookmarked } : {}),
-      ...(timeChanged ? { time_precise: true } : {}), updated_at: new Date().toISOString(),
+      ...(timeChanged || d.timePrecise ? { time_precise: true } : {}), updated_at: new Date().toISOString(),
     }).eq("id", id));
     check(await sb.from("meal_items").insert(newItems(id)));
     if (old.length > 0) check(await sb.from("meal_items").delete().in("id", old.map((o) => o.id)));
@@ -140,7 +143,7 @@ function hhmm(naive: number): string {
 export async function listDay(sb: SupabaseClient, date: string): Promise<DayEntry[]> {
   const startNaive = Date.parse(`${date}T00:00:00Z`);
   const [meals, weights, pressures] = await Promise.all([
-    sb.from("meals").select("id, eaten_at, kind, note, tags, bookmarked, meal_items(position, name, amount)")
+    sb.from("meals").select("id, eaten_at, kind, time_precise, note, tags, bookmarked, meal_items(position, name, amount)")
       .gte("eaten_at", toTimestamptz(startNaive)).lt("eaten_at", toTimestamptz(startNaive + DAY))
       .order("eaten_at").order("position", { referencedTable: "meal_items" }),
     sb.from("weights").select("id, measured_on, measured_time, kg, note").eq("measured_on", date),
@@ -154,7 +157,7 @@ export async function listDay(sb: SupabaseClient, date: string): Promise<DayEntr
     out.push({
       type: m.kind, id: m.id, time: hhmm(eatenAt),
       text: items.map((it) => (it.amount ? `${it.name} ${it.amount}` : it.name)).join(", "),
-      meal: { eatenAt, kind: m.kind, note: m.note, items, tags: m.tags, bookmarked: m.bookmarked },
+      meal: { eatenAt, kind: m.kind, note: m.note, items, tags: m.tags, bookmarked: m.bookmarked, timePrecise: m.time_precise },
     });
   }
   for (const w of (check(weights) ?? []) as any[]) {
@@ -171,6 +174,26 @@ export async function listDay(sb: SupabaseClient, date: string): Promise<DayEntr
     });
   }
   return out.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+}
+
+/** 그 날짜(YYYY-MM-DD) 식사의 혈당 상승폭. 식사 id로 찾는다. */
+export async function loadDayRises(sb: SupabaseClient, date: string): Promise<Record<string, MealRise>> {
+  const start = Date.parse(`${date}T00:00:00Z`), end = start + DAY, win = WINDOW_MIN * 60_000;
+  // 겹침은 앞뒤 2시간의 식사로, 상승폭은 식전 15분부터 식후 2시간까지의 측정값으로 정한다. 이틀에 걸칠 수 있다.
+  const [mealRes, cgmRes, lastRes] = await Promise.all([
+    sb.from("meals").select("id, eaten_at, kind, time_precise, unknown")
+      .gte("eaten_at", toTimestamptz(start - win)).lt("eaten_at", toTimestamptz(end + win)),
+    sb.from("cgm_readings").select("t, g, transmitter_id, transmitter_secs")
+      .gte("t", toTimestamptz(start - BASELINE_MIN * 60_000)).lt("t", toTimestamptz(end + win)).order("t"),
+    sb.from("cgm_readings").select("t").order("t", { ascending: false }).range(0, 0),
+  ]);
+  const meals = ((check(mealRes) ?? []) as Pick<MealRow, "id" | "eaten_at" | "kind" | "time_precise" | "unknown">[])
+    .map((m) => ({ id: m.id, eatenAt: fromTimestamptz(m.eaten_at), kind: m.kind, timePrecise: m.time_precise, unknown: m.unknown }));
+  const { flagged } = splitSensors(((check(cgmRes) ?? []) as CgmRow[]).map(rowToReading));
+  const [last] = (check(lastRes) ?? []) as { t: string }[];
+  const today = new Set(meals.filter((m) => m.eatenAt >= start && m.eatenAt < end).map((m) => m.id));
+  return Object.fromEntries(mealRises(meals, flagged, last ? fromTimestamptz(last.t) : -Infinity)
+    .filter((r) => today.has(r.mealId)).map((r) => [r.mealId, r]));
 }
 
 /** 앞부분 일치 먼저, 그다음 부분 일치. 각각 가나다순. */

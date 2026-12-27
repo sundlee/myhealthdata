@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Flagged } from "../lib/core/process";
 import type { MealIn } from "../lib/core/types";
-import { mealRises, rankFoods, normalizeName, type MealRise } from "../lib/core/insights";
+import { mealRises, rankFoods, normalizeName, riseText, type MealRise } from "../lib/core/insights";
 
 const ms = (s: string) => Date.parse(s + ":00Z");
 const MIN = 60000;
@@ -118,7 +118,7 @@ describe("rankFoods", () => {
     const meals = [meal("a", "2026-12-04T08:00", ["두유 ", "피자"]), meal("b", "2026-12-04T18:00", ["두유", "오이"])];
     const rises: MealRise[] = [{ mealId: "a", status: "ok", rise: 80 }, { mealId: "b", status: "ok", rise: 10 }];
     expect(rankFoods(meals, rises)).toMatchObject({
-      high: [{ name: "피자", avgRise: 80, count: 1 }, { name: "두유", avgRise: 45, count: 2 }],
+      high: [{ name: "두유", avgRise: 45, count: 2 }, { name: "피자", avgRise: 80, count: 1 }],
       low: [{ name: "오이", avgRise: 10, count: 1 }],
       used: 2, pending: 0,
     });
@@ -127,7 +127,7 @@ describe("rankFoods", () => {
   test("한 식사에 같은 이름 두 번이면 한 번만 센다", () => {
     const meals = [meal("a", "2026-12-04T08:00", ["밥", "밥 "])];
     const res = rankFoods(meals, [{ mealId: "a", status: "ok", rise: 40 }]);
-    expect(res.high).toEqual([{ name: "밥", avgRise: 40, count: 1 }]);
+    expect(res.high).toEqual([{ name: "밥", avgRise: 40, count: 1, together: [] }]);
   });
 
   test("동점은 count 내림차순, 이름 오름차순", () => {
@@ -137,6 +137,23 @@ describe("rankFoods", () => {
     ];
     const rises: MealRise[] = [{ mealId: "a", status: "ok", rise: 10 }, { mealId: "b", status: "ok", rise: 10 }];
     expect(rankFoods(meals, rises).low.map((f) => f.name)).toEqual(["다", "가", "나"]);
+  });
+
+  test("1회만 먹은 음식은 상승폭과 관계없이 두 목록 모두 뒤에 둔다", () => {
+    const meals = [meal("a", "2026-12-04T08:00", ["밥"]), meal("b", "2026-12-05T08:00", ["밥"]), meal("c", "2026-12-06T08:00", ["케이크"]),
+      meal("d", "2026-12-07T08:00", ["두부"]), meal("e", "2026-12-08T08:00", ["두부"]), meal("f", "2026-12-09T08:00", ["차"])];
+    const rises = [40, 40, 120, 10, 10, 0].map((rise, i): MealRise => ({ mealId: "abcdef"[i], status: "ok", rise }));
+    const res = rankFoods(meals, rises);
+    expect(res.high.map((f) => f.name)).toEqual(["밥", "케이크"]);
+    expect(res.low.map((f) => f.name)).toEqual(["두부", "차"]);
+  });
+
+  test("함께 먹은 음식을 자주 먹은 순서로 3개까지 알려준다", () => {
+    const meals = [meal("a", "2026-12-04T08:00", ["밥", "김치", "국"]), meal("b", "2026-12-05T08:00", ["밥", "국", "김", "콩"]), meal("c", "2026-12-06T08:00", ["두유"])];
+    const res = rankFoods(meals, ["a", "b", "c"].map((mealId): MealRise => ({ mealId, status: "ok", rise: 50 })));
+    const together = (n: string) => res.high.find((f) => f.name === n)!.together;
+    expect(together("밥")).toEqual(["국", "김", "김치"]);
+    expect(together("두유")).toEqual([]);
   });
 
   test("제외 이유별 수와 대기 수", () => {
@@ -153,4 +170,18 @@ describe("rankFoods", () => {
       pending: 1, used: 1,
     });
   });
+});
+
+test("상승폭 문구: 값, 대기 중, 계산하지 않은 이유", () => {
+  expect(riseText({ mealId: "a", status: "ok", rise: 42 })).toBe("식후 2시간 +42 mg/dL");
+  expect(riseText({ mealId: "a", status: "pending", rise: null })).toBe("혈당 데이터 대기 중");
+  expect(riseText({ mealId: "a", status: "imprecise", rise: null })).toBe("상승폭 계산 안 함: 시각 부정확");
+});
+
+test("약·영양제: 식사 앞뒤에 먹어도 식사의 상승폭을 계산하고, 약·영양제 자체는 계산하지 않는다", () => {
+  const r = mealRises([
+    meal("s1", "2026-12-04T11:30", ["유산균"], { kind: "supplement" }), meal("m1", "2026-12-04T12:00", ["피자"]),
+    meal("s2", "2026-12-04T13:00", ["비타민"], { kind: "supplement" }),
+  ], curve());
+  expect(r).toEqual([{ mealId: "m1", status: "ok", rise: 80 }]);
 });

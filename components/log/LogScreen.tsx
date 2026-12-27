@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { MealRise } from "../../lib/core/insights";
 import { KST_MS, kstDate } from "../../lib/db/convert";
 import {
-  deleteBloodPressure, deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadDayTags, loadItemHistory,
+  deleteBloodPressure, deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadDayRises, loadDayTags, loadItemHistory,
   saveBloodPressure, saveDayTags, saveMeal, saveWeight,
   LOG_START, LOG_START_MSG, type DayEntry,
 } from "../../lib/data/log";
@@ -39,6 +40,7 @@ export default function LogScreen() {
   const lastToday = useRef(today());
   const [tab, setTab] = useState<Tab>("meal");
   const [entries, setEntries] = useState<DayEntry[]>([]);
+  const [rises, setRises] = useState<Record<string, MealRise>>({});
   const [history, setHistory] = useState<{ names: string[]; frequent: Record<"meal" | "supplement", { name: string; amount: string | null }[]> }>({
     names: [], frequent: { meal: [], supplement: [] },
   });
@@ -77,6 +79,14 @@ export default function LogScreen() {
       setEntries(day); setLoadError(null);
     } catch (e) {
       if (req === dayReq.current && !isSignedOutError(e)) setLoadError(errText(e));
+      return;
+    }
+    // 상승폭은 참고 정보다. 읽지 못해도 기록 목록은 그대로 쓴다.
+    try {
+      const r = await withAuth(sb, () => loadDayRises(sb, date));
+      if (req === dayReq.current) setRises(r);
+    } catch (e) {
+      if (!isSignedOutError(e)) console.error(e);
     }
   }, [sb, date]);
   const loadHistory = useCallback(async () => {
@@ -172,7 +182,7 @@ export default function LogScreen() {
           onSaved={done} onDelete={async (id) => { await withAuth(sb, () => deleteMeal(sb, id)); removed(); }} />
       )}
 
-      <DayList entries={entries} selectedId={edit?.id} onSelect={pick} />
+      <DayList entries={entries} rises={rises} selectedId={edit?.id} onSelect={pick} />
 
       <div id="msg" role="status" aria-live="polite" style={{ display: msg ? "block" : "none" }}>{msg}</div>
     </main>

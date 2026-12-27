@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "vitest";
-import { deleteBloodPressure, deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadDayTags, loadItemHistory, saveBloodPressure, saveDayTags, saveMeal, saveWeight, suggestNames } from "../lib/data/log";
+import { deleteBloodPressure, deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadDayRises, loadDayTags, loadItemHistory, saveBloodPressure, saveDayTags, saveMeal, saveWeight, suggestNames } from "../lib/data/log";
 import { toTimestamptz } from "../lib/db/convert";
 
 type Row = Record<string, any>;
@@ -305,4 +305,58 @@ test("북마크: 새 식사와 수정에 저장하고, 없으면 기존 값을 �
   expect(ins.meals[0].bookmarked).toBe(true);
   expect(ups[0].row.bookmarked).toBe(false);
   expect(ups[1].row).not.toHaveProperty("bookmarked");
+});
+
+test("수정: 시각이 정확하다고 확인하면 시각을 바꾸지 않아도 time_precise를 켠다", async () => {
+  const at = Date.parse("2026-12-13T11:42:00Z");
+  const draft = { eatenAt: at, prevEatenAt: at, kind: "meal" as const, note: null, items: [{ name: "두유", amount: null }] };
+  await saveMeal(fakeSb(), { ...draft, timePrecise: true }, "m1");
+  expect(ups[0].row.time_precise).toBe(true);
+  await saveMeal(fakeSb(), { ...draft, timePrecise: false }, "m1");
+  expect(ups[1].row).not.toHaveProperty("time_precise");
+});
+
+test("하루 목록: 시각이 정확한지 알려준다", async () => {
+  db.meals.push({ id: "m1", eaten_at: "2026-12-13T03:00:00.000Z", kind: "meal", time_precise: false, note: null, meal_items: [] });
+  expect((await listDay(fakeSb(), "2026-12-13"))[0].meal!.timePrecise).toBe(false);
+});
+
+const naive = (s: string) => Date.parse(s + ":00Z");
+const row = (id: string, at: string, over = {}) =>
+  ({ id, eaten_at: toTimestamptz(naive(at)), kind: "meal", time_precise: true, unknown: false, ...over });
+/** 5분 간격 측정값. at 시각부터 170이고 그 앞은 100이다. */
+const cgm = (from: string, to: string, at: string, secs = 5 * 86_400) => {
+  for (let t = naive(from); t <= naive(to); t += 300_000) {
+    db.cgm_readings.push({ t: toTimestamptz(t), g: t >= naive(at) ? 170 : 100, transmitter_id: "A", transmitter_secs: secs + (t - naive(from)) / 1000 });
+  }
+};
+
+test("하루 상승폭: 자정을 넘는 식후 2시간도 계산하고, 그날 식사만 돌려준다", async () => {
+  db.cgm_readings = [];
+  cgm("2026-12-13T18:00", "2026-12-14T04:00", "2026-12-14T00:30");
+  db.meals.push(row("late", "2026-12-13T23:30"), row("next", "2026-12-14T02:00"), row("s", "2026-12-13T20:00", { kind: "supplement" }));
+  expect(await loadDayRises(fakeSb(), "2026-12-13")).toEqual({ late: { mealId: "late", status: "ok", rise: 70 } });
+});
+
+test("하루 상승폭: 전날 밤과 다음 날 새벽의 식사와도 겹침을 확인한다", async () => {
+  db.cgm_readings = [];
+  cgm("2026-12-12T20:00", "2026-12-14T06:00", "2026-12-13T12:00");
+  db.meals.push(row("prev", "2026-12-12T23:30"), row("a", "2026-12-13T00:30"), row("b", "2026-12-13T23:30"), row("next", "2026-12-14T00:30"));
+  const r = await loadDayRises(fakeSb(), "2026-12-13");
+  expect([r.a.status, r.b.status]).toEqual(["overlap", "overlap"]);
+});
+
+test("하루 상승폭: 그날 측정값이 없어도 뒤에 측정값이 있으면 대기 중이 아니다", async () => {
+  db.cgm_readings = [];
+  db.meals.push(row("a", "2026-12-13T12:00"));
+  expect((await loadDayRises(fakeSb(), "2026-12-13")).a.status).toBe("pending");
+  cgm("2026-12-20T00:00", "2026-12-20T01:00", "2026-12-20T00:00");
+  expect((await loadDayRises(fakeSb(), "2026-12-13")).a.status).toBe("noBaseline");
+});
+
+test("하루 상승폭: 센서 교체 후 24시간은 계산하지 않는다", async () => {
+  db.cgm_readings = [];
+  cgm("2026-12-13T10:00", "2026-12-13T16:00", "2026-12-13T12:30", 3600);
+  db.meals.push(row("a", "2026-12-13T12:00"));
+  expect((await loadDayRises(fakeSb(), "2026-12-13")).a.status).toBe("warmup");
 });

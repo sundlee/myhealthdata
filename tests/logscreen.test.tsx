@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import LogScreen from "../components/log/LogScreen";
-import { listDay, loadDayTags, saveDayTags } from "../lib/data/log";
+import { listDay, loadDayRises, loadDayTags, saveDayTags } from "../lib/data/log";
 
 vi.mock("../lib/supabase/client", () => ({ createBrowserSupabase: () => ({}) }));
 vi.mock("../lib/supabase/auth-guard", () => ({
@@ -12,6 +12,7 @@ vi.mock("../lib/supabase/auth-guard", () => ({
 vi.mock("../lib/data/log", async (original) => ({
   ...(await original<typeof import("../lib/data/log")>()),
   listDay: vi.fn().mockResolvedValue([]),
+  loadDayRises: vi.fn().mockResolvedValue({}),
   loadItemHistory: vi.fn().mockResolvedValue({ names: [], recent: [] }),
   latestWeight: vi.fn().mockResolvedValue(null),
   loadDayTags: vi.fn().mockResolvedValue([]),
@@ -146,4 +147,23 @@ test("혈압 탭은 체중 탭 오른쪽에 있고, 목록에서 고르면 수�
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: /120\/80mmHg/ })); });
   expect(screen.getByLabelText("수축기 혈압 (mmHg)")).toHaveValue("120");
   expect(screen.getByRole("button", { name: "수정 저장" })).toBeInTheDocument();
+});
+
+const mealEntry = { type: "meal" as const, id: "m1", time: "12:00", text: "두유", meal: { eatenAt: 0, kind: "meal" as const, note: null, items: [] } };
+
+test("하루 목록에 혈당 상승폭을 보여준다", async () => {
+  vi.mocked(listDay).mockResolvedValueOnce([mealEntry]);
+  vi.mocked(loadDayRises).mockResolvedValueOnce({ m1: { mealId: "m1", status: "ok", rise: 42 } });
+  await open();
+  expect(screen.getByRole("button", { name: /두유/ })).toHaveTextContent("+42");
+});
+
+test("상승폭을 읽지 못해도 하루 목록은 보여준다", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.mocked(listDay).mockResolvedValueOnce([mealEntry]);
+  vi.mocked(loadDayRises).mockRejectedValueOnce(new Error("boom"));
+  await open();
+  expect(screen.getByRole("button", { name: /두유/ })).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+  log.mockRestore();
 });

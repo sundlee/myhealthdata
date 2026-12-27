@@ -2,6 +2,7 @@
  * 대시보드 그리기. 예전 단일 페이지(template.html)의 스크립트를 옮겼다. 문구와 계산은 바꾸지 않았다.
  * 전역 D, V 대신 renderDashboard의 인자와 이 모듈 안의 상태를 쓴다.
  */
+import type { MealRise } from "../core/insights";
 import type { Payload } from "../core/process";
 import { bmiByDay, HEIGHT_CM, mealMarkers } from "../core/overlay";
 import type { BloodPressureIn, MealIn, MealMarker } from "../core/types";
@@ -12,6 +13,8 @@ type BandKey = keyof View["cgm"]["bands"];
 /** meals는 불러온 전체 식사 기록이다. 선택한 보기 구간에 맞춰 mealMarkers로 거른다. */
 export interface DashboardExtra {
   meals: MealIn[]; weightByDate: Record<string, number>; notes: Record<string, string>;
+  /** 식사별 혈당 상승폭. 식사 툴팁에 쓴다. */
+  rises?: MealRise[];
   /** 측정한 순서대로 둔다. */
   bloodPressures: BloodPressureIn[];
   /** 한국 오늘 날짜(YYYY-MM-DD) */
@@ -368,7 +371,7 @@ function chart(id: string, o: ChartOpts) {
     const memo = mk.note?.trim();
     const show = () => {
       cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden");
-      tip.innerHTML = `${mk.t.replace("T", " ")}<br>${mk.bookmarked ? "북마크한 식사" : "식사"}: ${esc(mk.label)}${memo ? `<div class="memo">메모: ${esc(memo)}</div>` : ""}`; tip.style.display = "block";
+      tip.innerHTML = `${mk.t.replace("T", " ")}<br>${mk.bookmarked ? "북마크한 식사" : "식사"}: ${esc(mk.label)}${mk.rise ? `<br>${esc(mk.rise)}` : ""}${memo ? `<div class="memo">메모: ${esc(memo)}</div>` : ""}`; tip.style.display = "block";
       const rect = svg.getBoundingClientRect(), scale = rect.width / W, tw = tip.offsetWidth;
       let left = x * scale + 12; if (left + tw > rect.width) left = x * scale - tw - 12;
       tip.style.left = Math.max(0, left) + "px"; tip.style.top = (m.t * scale) + "px";
@@ -506,7 +509,7 @@ function renderCharts() {
     lines: [{ ys: T.map(r => r[2] ? null : r[1]), color: S1, gap: 30 * 60000 },
             { ys: T.map(r => r[2] ? r[1] : null), color: css("--ink2"), gap: 30 * 60000 }],
     refs,
-    markers: mealMarkers(X!.meals, v.from, v.to),
+    markers: mealMarkers(X!.meals, v.from, v.to, X!.rises),
     tip: i => `${T[i][0].replace("T", " ")}<br><b>${T[i][1]}</b> mg/dL${T[i][2] ? "<br>센서 교체 직후 · 통계에서 제외" : ""}`,
   });
 

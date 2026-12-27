@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { buildPayload, parseClarity, parseHealth, type Payload } from "../../lib/core/process";
+import { mealRises } from "../../lib/core/insights";
+import { buildPayload, parseClarity, parseHealth, splitSensors, type Payload } from "../../lib/core/process";
 import { weightByDate } from "../../lib/core/overlay";
 import { labelWindow } from "../../lib/core/window";
 import { periodText, redrawCharts, renderDashboard, renderRecords, sourceText } from "../../lib/dashboard/render";
@@ -123,7 +124,8 @@ export default function Dashboard() {
   useEffect(() => {
     if (!loaded || !rootRef.current) return;
     const extra = {
-      meals: loaded.meals, weightByDate: weightByDate(loaded.weights), notes: loaded.notes, bloodPressures: loaded.bloodPressures, today,
+      meals: loaded.meals, rises: mealRises(loaded.meals, splitSensors(loaded.readings).flagged),
+      weightByDate: weightByDate(loaded.weights), notes: loaded.notes, bloodPressures: loaded.bloodPressures, today,
     };
     if (payload) renderDashboard(rootRef.current, payload, extra);
     else renderRecords(rootRef.current, extra);

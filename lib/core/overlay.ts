@@ -1,3 +1,4 @@
+import { riseText, type MealRise } from "./insights";
 import type { MealIn, MealMarker, WeightIn } from "./types";
 
 export type { MealMarker };
@@ -35,7 +36,8 @@ export function bmiByDay(weights: Record<string, number>, from: string, to: stri
 }
 
 /** 혈당 차트에 그릴 식사 표시. kind가 meal인 것만, from ≤ t ≤ to. */
-export function mealMarkers(meals: MealIn[], from: string, to: string): MealMarker[] {
+export function mealMarkers(meals: MealIn[], from: string, to: string, rises: MealRise[] = []): MealMarker[] {
+  const text = new Map(rises.map(r => [r.mealId, riseText(r)]));
   return meals
     .filter(m => m.kind === "meal")
     .map(m => ({
@@ -44,6 +46,7 @@ export function mealMarkers(meals: MealIn[], from: string, to: string): MealMark
       precise: m.timePrecise,
       bookmarked: m.bookmarked,
       note: m.note,
+      rise: text.get(m.id),
     }))
     .filter(m => m.t >= from && m.t <= to)
     .sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));

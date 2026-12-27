@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { MealIn } from "../lib/core/types";
+import type { MealRise } from "../lib/core/insights";
 import { redrawCharts, renderDashboard, renderRecords } from "../lib/dashboard/render";
 
 const payload = JSON.parse(readFileSync(join(process.cwd(), "tests/fixtures/payload.golden.json"), "utf8"));
@@ -181,4 +182,18 @@ test("혈당 데이터가 없어도 최근 90일의 혈압과 BMI를 그리고, 
   expect(root.querySelector("#bp svg")).not.toBeNull();
   expect(root.querySelector("#bmi svg")).not.toBeNull();
   expect(root.querySelector("#trace")).toBeNull();
+});
+
+test("혈당 기록: 식사 툴팁에 혈당 상승폭을 적는다", () => {
+  const root = mount();
+  const rises: MealRise[] = [{ mealId: "두유", status: "ok", rise: 42 }];
+  renderDashboard(root, payload, {
+    meals: [meal("두유", "2026-11-02T08:00", false), meal("오이", "2026-11-03T08:00", false)], rises, weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [],
+  });
+  const [a, b] = root.querySelectorAll('#trace line[stroke="transparent"]');
+  const tip = root.querySelector("#trace .tip")!;
+  a.dispatchEvent(new Event("pointerenter"));
+  expect(tip.textContent).toContain("식후 2시간 +42 mg/dL");
+  b.dispatchEvent(new Event("pointerenter"));
+  expect(tip.textContent).not.toContain("식후 2시간");
 });

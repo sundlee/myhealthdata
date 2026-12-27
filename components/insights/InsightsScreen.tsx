@@ -1,17 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { formatRise, mealRises, periodOptions, rankFoods, type ExcludeReason, type FoodRank } from "../../lib/core/insights";
+import { EXCLUDE_LABELS, formatRise, mealRises, periodOptions, rankFoods, type ExcludeReason, type FoodRank } from "../../lib/core/insights";
 import { splitSensors } from "../../lib/core/process";
 import { loadWindow, type Loaded } from "../../lib/data/load";
 import { KST_MS } from "../../lib/db/convert";
 import { isSignedOutError, withAuth } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
 
-const REASONS: [ExcludeReason, string][] = [
-  ["imprecise", "시각 부정확"], ["noBaseline", "기준값 없음"], ["warmup", "센서 교체 직후"],
-  ["sparse", "혈당 값 부족"], ["overlap", "2시간 안 다른 식사"], ["unknown", "내용 불명"],
-];
+const REASONS = Object.entries(EXCLUDE_LABELS) as [ExcludeReason, string][];
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const barColor = (r: number) => (r >= 60 ? "var(--vlow)" : r >= 30 ? "var(--low)" : r >= 15 ? "var(--high)" : "var(--in)");
 
@@ -21,7 +18,10 @@ function RankList({ foods }: { foods: FoodRank[] }) {
     <ul className="rank">
       {foods.map((f) => (
         <li key={f.name} style={f.count === 1 ? { opacity: 0.45 } : undefined}>
-          <span className="rname" title={f.name}>{f.name}</span>
+          <span className="rfood">
+            <span className="rname" title={f.name}>{f.name}</span>
+            {f.together.length > 0 && <span className="rwith">함께: {f.together.join(", ")}</span>}
+          </span>
           <span className="rbar"><i style={{ width: `${Math.max(0, (f.avgRise / max) * 100)}%`, background: barColor(f.avgRise) }} /></span>
           <span className="rval">{formatRise(f.avgRise)}</span>
           <span className="rcnt">{f.count}회</span>
@@ -83,7 +83,7 @@ export default function InsightsScreen() {
             <h2>혈당을 거의 올리지 않은 음식</h2>
             {rank.low.length ? <RankList foods={rank.low} /> : <div className="sub">없음</div>}
           </div>
-          <div className="note">1회만 먹은 음식은 흐리게 표시합니다.</div>
+          <div className="note">상승폭은 함께 먹은 음식을 모두 더한 식사 전체의 값입니다. 1회만 먹은 음식은 목록 뒤에 흐리게 표시합니다.</div>
         </>
       )}
 

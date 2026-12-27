@@ -12,7 +12,8 @@ const MIN = 60000;
 
 export type ExcludeReason = "imprecise" | "unknown" | "noBaseline" | "warmup" | "sparse" | "overlap";
 export type MealRise = { mealId: string; status: "ok" | "pending" | ExcludeReason; rise: number | null };
-export type FoodRank = { name: string; avgRise: number; count: number };
+/** together: 같은 식사에 함께 먹은 음식. 자주 함께 먹은 순서로 최대 3개다. */
+export type FoodRank = { name: string; avgRise: number; count: number; together: string[] };
 export type RankResult = {
   high: FoodRank[];
   low: FoodRank[];
@@ -20,6 +21,18 @@ export type RankResult = {
   excluded: Record<ExcludeReason, number>;
   pending: number;
 };
+
+export const EXCLUDE_LABELS: Record<ExcludeReason, string> = {
+  imprecise: "시각 부정확", noBaseline: "기준값 없음", warmup: "센서 교체 직후",
+  sparse: "혈당 값 부족", overlap: "2시간 안 다른 식사", unknown: "내용 불명",
+};
+
+/** 식사 한 번의 상승폭 문구. 계산하지 않았으면 이유를 쓴다. */
+export function riseText(r: MealRise): string {
+  if (r.status === "ok") return `식후 2시간 ${formatRise(r.rise ?? 0)} mg/dL`;
+  if (r.status === "pending") return "혈당 데이터 대기 중";
+  return `상승폭 계산 안 함: ${EXCLUDE_LABELS[r.status]}`;
+}
 
 export function normalizeName(s: string): string {
   return s.trim().replace(/\s+/g, " ");
@@ -45,12 +58,14 @@ function upperBound(rows: Flagged[], t: number): number {
   return lo;
 }
 
-function riseFor(m: MealIn, meals: MealIn[], rows: Flagged[]): MealRise {
+type MealTime = Pick<MealIn, "id" | "eatenAt" | "kind" | "timePrecise" | "unknown">;
+
+function riseFor(m: MealTime, meals: MealTime[], rows: Flagged[], lastT: number): MealRise {
   const res = (status: MealRise["status"], rise: number | null = null): MealRise => ({ mealId: m.id, status, rise });
   if (!m.timePrecise) return res("imprecise");
   if (m.unknown) return res("unknown");
   const e = m.eatenAt;
-  if (rows.length === 0 || e > rows[rows.length - 1].t) return res("pending");
+  if (e > lastT) return res("pending");
 
   const bStart = lowerBound(rows, e - BASELINE_MIN * MIN);
   const bEnd = upperBound(rows, e); // 기준 구간 [bStart, bEnd)
@@ -64,7 +79,7 @@ function riseFor(m: MealIn, meals: MealIn[], rows: Flagged[]): MealRise {
   // 앞뒤 2시간 안에 다른 식사가 있으면 두 식사의 영향을 나눌 수 없다. 같은 시각의 기록은 한 번에 먹은 것으로 본다.
   const overlap = meals.some((o) => o !== m && o.kind === "meal" && o.eatenAt !== e && Math.abs(o.eatenAt - e) <= WINDOW_MIN * MIN);
   // 식후 2시간이 끝나기 전에 CGM 기록이 끝났다. 다음 파일을 올리면 계산할 수 있다.
-  if (rows[rows.length - 1].t + CGM_STEP_MIN * MIN < end) return res(overlap ? "overlap" : "pending");
+  if (lastT + CGM_STEP_MIN * MIN < end) return res(overlap ? "overlap" : "pending");
 
   const pStart = bEnd; // (e, end]
   if (wEnd - pStart < MIN_POINTS) return res("sparse");
@@ -75,15 +90,16 @@ function riseFor(m: MealIn, meals: MealIn[], rows: Flagged[]): MealRise {
   return res("ok", max - base);
 }
 
-export function mealRises(meals: MealIn[], rows: Flagged[]): MealRise[] {
-  return meals.filter((m) => m.kind === "meal").map((m) => riseFor(m, meals, rows));
+/** lastT는 가장 최근 CGM 시각이다. rows가 전체 기록의 일부일 때만 따로 넘긴다. */
+export function mealRises(meals: MealTime[], rows: Flagged[], lastT = rows.length ? rows[rows.length - 1].t : -Infinity): MealRise[] {
+  return meals.filter((m) => m.kind === "meal").map((m) => riseFor(m, meals, rows, lastT));
 }
 
 export function rankFoods(meals: MealIn[], rises: MealRise[]): RankResult {
   const byId = new Map(meals.map((m) => [m.id, m]));
   const excluded: Record<ExcludeReason, number> = { imprecise: 0, unknown: 0, noBaseline: 0, warmup: 0, sparse: 0, overlap: 0 };
   let pending = 0, used = 0;
-  const acc = new Map<string, { sum: number; count: number }>();
+  const acc = new Map<string, { sum: number; count: number; with: Map<string, number> }>();
 
   for (const r of rises) {
     if (r.status === "pending") { pending++; continue; }
@@ -93,17 +109,22 @@ export function rankFoods(meals: MealIn[], rises: MealRise[]): RankResult {
     used++;
     const names = new Set(m.items.map((it) => normalizeName(it.name)).filter((n) => n !== ""));
     for (const n of names) {
-      const a = acc.get(n) ?? { sum: 0, count: 0 };
+      const a = acc.get(n) ?? { sum: 0, count: 0, with: new Map<string, number>() };
       a.sum += r.rise;
       a.count++;
+      for (const o of names) if (o !== n) a.with.set(o, (a.with.get(o) ?? 0) + 1);
       acc.set(n, a);
     }
   }
 
-  const foods: FoodRank[] = [...acc].map(([name, a]) => ({ name, avgRise: Math.round(a.sum / a.count), count: a.count }));
+  const foods: FoodRank[] = [...acc].map(([name, a]) => ({ name, avgRise: Math.round(a.sum / a.count), count: a.count,
+    together: [...a.with].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).slice(0, 3).map(([n]) => n),
+  }));
+  // 한 번만 먹은 음식은 우연의 영향이 크므로 뒤에 둔다.
+  const once = (a: FoodRank, b: FoodRank) => Number(a.count === 1) - Number(b.count === 1);
   const tie = (a: FoodRank, b: FoodRank) => b.count - a.count || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-  const high = foods.filter((f) => f.avgRise >= HIGH_RISE).sort((a, b) => b.avgRise - a.avgRise || tie(a, b));
-  const low = foods.filter((f) => f.avgRise < HIGH_RISE).sort((a, b) => a.avgRise - b.avgRise || tie(a, b));
+  const high = foods.filter((f) => f.avgRise >= HIGH_RISE).sort((a, b) => once(a, b) || b.avgRise - a.avgRise || tie(a, b));
+  const low = foods.filter((f) => f.avgRise < HIGH_RISE).sort((a, b) => once(a, b) || a.avgRise - b.avgRise || tie(a, b));
   return { high, low, used, excluded, pending };
 }
 
