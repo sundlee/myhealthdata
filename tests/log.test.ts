@@ -360,3 +360,10 @@ test("하루 상승폭: 센서 교체 후 24시간은 계산하지 않는다", a
   db.meals.push(row("a", "2026-12-13T12:00"));
   expect((await loadDayRises(fakeSb(), "2026-12-13")).a.status).toBe("warmup");
 });
+
+test("하루 상승폭: 식후에 마신 차는 겹침으로 보지 않는다", async () => {
+  db.cgm_readings = [];
+  cgm("2026-12-13T10:00", "2026-12-13T16:00", "2026-12-13T12:30");
+  db.meals.push(row("a", "2026-12-13T12:00", { meal_items: [{ name: "피자" }] }), row("tea", "2026-12-13T13:00", { meal_items: [{ name: "녹차" }] }));
+  expect((await loadDayRises(fakeSb(), "2026-12-13")).a).toEqual({ mealId: "a", status: "ok", rise: 70 });
+});

@@ -13,9 +13,11 @@ export interface Loaded {
   weights: WeightIn[];
   bloodPressures: BloodPressureIn[];
   notes: Record<string, string>;
+  /** 날짜(YYYY-MM-DD)별 태그 */
+  dayTags: Record<string, string[]>;
 }
 
-type MealWithItems = Pick<MealRow, "id" | "eaten_at" | "kind" | "time_precise" | "unknown" | "note" | "bookmarked"> & {
+type MealWithItems = Pick<MealRow, "id" | "eaten_at" | "kind" | "time_precise" | "unknown" | "note" | "bookmarked" | "tags"> & {
   meal_items: Pick<MealItemRow, "position" | "name" | "amount">[] | null;
 };
 
@@ -59,13 +61,13 @@ export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<
   const start = snapToSensor(boundary, first ? { t: fromTimestamptz(first.t), tid: first.transmitter_id } : null, firstOfTid);
   const startTs = toTimestamptz(start), startDay = kstDate(start);
 
-  const [cgmRows, healthRows, mealRows, weightRows, priorWeight, pressureRows, noteRows, uploadRows] = await Promise.all([
+  const [cgmRows, healthRows, mealRows, weightRows, priorWeight, pressureRows, noteRows, dayTagRows, uploadRows] = await Promise.all([
     readAll<CgmRow>((a, b) => sb.from("cgm_readings").select("t, g, transmitter_id, transmitter_secs", { count: "exact" })
       .gte("t", startTs).order("t").range(a, b)),
     readAll<HealthRow>((a, b) => sb.from("health_daily").select("date, metric, value", { count: "exact" })
       .gte("date", startDay).order("date").order("metric").range(a, b)),
     readAll<MealWithItems>((a, b) => sb.from("meals")
-      .select("id, eaten_at, kind, time_precise, unknown, note, bookmarked, meal_items(position, name, amount)", { count: "exact" })
+      .select("id, eaten_at, kind, time_precise, unknown, note, bookmarked, tags, meal_items(position, name, amount)", { count: "exact" })
       .gte("eaten_at", startTs).order("eaten_at").order("id").range(a, b)),
     sb.from("weights").select("measured_on, measured_time, kg").gte("measured_on", startDay)
       .order("measured_on").then(rows<Pick<WeightRow, "measured_on" | "measured_time" | "kg">>),
@@ -76,6 +78,7 @@ export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<
     sb.from("blood_pressures").select("measured_on, measured_time, systolic, diastolic, pulse, note").gte("measured_on", startDay)
       .order("measured_on").order("measured_time", { nullsFirst: true }).then(rows<Omit<BloodPressureRow, "id">>),
     sb.from("day_notes").select("date, note").gte("date", startDay).then(rows<DayNoteRow>),
+    sb.from("day_tags").select("date, tags").gte("date", startDay).then(rows<{ date: string; tags: string[] }>),
     sb.from("uploads").select("export_day").eq("kind", "health").then(rows<{ export_day: string | null }>),
   ]);
 
@@ -91,6 +94,7 @@ export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<
     unknown: m.unknown,
     note: m.note,
     bookmarked: m.bookmarked,
+    tags: m.tags,
     items: (m.meal_items ?? []).slice().sort((a, b) => a.position - b.position)
       .map(it => ({ name: it.name, amount: it.amount })),
   }));
@@ -104,5 +108,5 @@ export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<
   const notes: Record<string, string> = {};
   for (const n of noteRows) notes[n.date] = n.note;
 
-  return { readings, health, meals, weights, bloodPressures, notes };
+  return { readings, health, meals, weights, bloodPressures, notes, dayTags: Object.fromEntries(dayTagRows.map(d => [d.date, d.tags])) };
 }

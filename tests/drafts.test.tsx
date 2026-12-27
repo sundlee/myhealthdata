@@ -168,3 +168,11 @@ test("기록 화면: 다른 탭에 작성 중인 기록을 지울 수 있다", a
   expect(screen.queryByRole("button", { name: /이어서 쓰기/ })).toBeNull();
   expect(listDrafts()).toEqual([]);
 });
+
+test("수정: 바꾼 종류도 임시 저장한다", async () => {
+  mealForm({ initial: edited });
+  await act(async () => { fireEvent.click(screen.getByRole("radio", { name: "약·영양제" })); });
+  cleanup();
+  mealForm({ initial: edited });
+  expect(screen.getByRole("radio", { name: "약·영양제" })).toBeChecked();
+});

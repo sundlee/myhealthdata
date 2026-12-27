@@ -181,14 +181,14 @@ export async function loadDayRises(sb: SupabaseClient, date: string): Promise<Re
   const start = Date.parse(`${date}T00:00:00Z`), end = start + DAY, win = WINDOW_MIN * 60_000;
   // 겹침은 앞뒤 2시간의 식사로, 상승폭은 식전 15분부터 식후 2시간까지의 측정값으로 정한다. 이틀에 걸칠 수 있다.
   const [mealRes, cgmRes, lastRes] = await Promise.all([
-    sb.from("meals").select("id, eaten_at, kind, time_precise, unknown")
+    sb.from("meals").select("id, eaten_at, kind, time_precise, unknown, meal_items(name)")
       .gte("eaten_at", toTimestamptz(start - win)).lt("eaten_at", toTimestamptz(end + win)),
     sb.from("cgm_readings").select("t, g, transmitter_id, transmitter_secs")
       .gte("t", toTimestamptz(start - BASELINE_MIN * 60_000)).lt("t", toTimestamptz(end + win)).order("t"),
     sb.from("cgm_readings").select("t").order("t", { ascending: false }).range(0, 0),
   ]);
-  const meals = ((check(mealRes) ?? []) as Pick<MealRow, "id" | "eaten_at" | "kind" | "time_precise" | "unknown">[])
-    .map((m) => ({ id: m.id, eatenAt: fromTimestamptz(m.eaten_at), kind: m.kind, timePrecise: m.time_precise, unknown: m.unknown }));
+  const meals = ((check(mealRes) ?? []) as (Pick<MealRow, "id" | "eaten_at" | "kind" | "time_precise" | "unknown"> & { meal_items: { name: string }[] | null })[])
+    .map((m) => ({ id: m.id, eatenAt: fromTimestamptz(m.eaten_at), kind: m.kind, timePrecise: m.time_precise, unknown: m.unknown, items: m.meal_items ?? [] }));
   const { flagged } = splitSensors(((check(cgmRes) ?? []) as CgmRow[]).map(rowToReading));
   const [last] = (check(lastRes) ?? []) as { t: string }[];
   const today = new Set(meals.filter((m) => m.eatenAt >= start && m.eatenAt < end).map((m) => m.id));

@@ -38,6 +38,19 @@ export function normalizeName(s: string): string {
   return s.trim().replace(/\s+/g, " ");
 }
 
+/** 설탕과 우유가 없는 음료. 확실한 것만 적는다. 라떼, 과일차, 이름이 "커피"뿐인 것은 넣지 않는다. */
+const PLAIN_DRINK = /^(물|생수|아메리카노|(녹|홍|보리|둥글레|메밀|우엉|옥수수|자스민|현미|현미녹|우롱|보이|루이보스|히비스커스|캐모마일|페퍼민트|애플민트|민트|허브|얼그레이)(차|티)|얼그레이|캐모마일|페퍼민트|루이보스)$/;
+const DRINK_WORDS = /따뜻한|뜨거운|차가운|시원한|아이스|디카페인|핫/g;
+
+/** 설탕과 우유가 없는 차, 아메리카노, 물인지 이름으로 판단한다. "카페 이름 - 음료"와 "(크기)"도 알아본다. */
+export function isPlainDrink(name: string): boolean {
+  const drink = name.normalize("NFC").replace(/\([^)]*\)/g, "").split(" - ").at(-1)!;
+  return PLAIN_DRINK.test(drink.replace(DRINK_WORDS, "").replace(/\s+/g, ""));
+}
+
+/** 혈당에 영향이 거의 없는 음료만 마신 기록. 내용을 모르면 아니다. */
+const drinksOnly = (m: MealTime) => !m.unknown && !!m.items?.length && m.items.every((it) => isPlainDrink(it.name));
+
 /** rows[i].t >= t 인 첫 인덱스 */
 function lowerBound(rows: Flagged[], t: number): number {
   let lo = 0, hi = rows.length;
@@ -58,7 +71,7 @@ function upperBound(rows: Flagged[], t: number): number {
   return lo;
 }
 
-type MealTime = Pick<MealIn, "id" | "eatenAt" | "kind" | "timePrecise" | "unknown">;
+type MealTime = Pick<MealIn, "id" | "eatenAt" | "kind" | "timePrecise" | "unknown"> & { items?: { name: string }[] };
 
 function riseFor(m: MealTime, meals: MealTime[], rows: Flagged[], lastT: number): MealRise {
   const res = (status: MealRise["status"], rise: number | null = null): MealRise => ({ mealId: m.id, status, rise });
@@ -77,7 +90,8 @@ function riseFor(m: MealTime, meals: MealTime[], rows: Flagged[], lastT: number)
   for (let i = bStart; i < wEnd; i++) if (rows[i].excluded) return res("warmup");
 
   // 앞뒤 2시간 안에 다른 식사가 있으면 두 식사의 영향을 나눌 수 없다. 같은 시각의 기록은 한 번에 먹은 것으로 본다.
-  const overlap = meals.some((o) => o !== m && o.kind === "meal" && o.eatenAt !== e && Math.abs(o.eatenAt - e) <= WINDOW_MIN * MIN);
+  // 차나 아메리카노만 마신 기록은 다른 식사의 계산을 막지 않는다.
+  const overlap = meals.some((o) => o !== m && o.kind === "meal" && o.eatenAt !== e && !drinksOnly(o) && Math.abs(o.eatenAt - e) <= WINDOW_MIN * MIN);
   // 식후 2시간이 끝나기 전에 CGM 기록이 끝났다. 다음 파일을 올리면 계산할 수 있다.
   if (lastT + CGM_STEP_MIN * MIN < end) return res(overlap ? "overlap" : "pending");
 

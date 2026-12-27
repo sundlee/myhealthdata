@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { EXCLUDE_LABELS, formatRise, mealRises, periodOptions, rankFoods, type ExcludeReason, type FoodRank } from "../../lib/core/insights";
-import { splitSensors } from "../../lib/core/process";
+import { dayTagStats, mealTagStats, type DayTagStat } from "../../lib/core/tagstats";
+import { buildPayload, splitSensors } from "../../lib/core/process";
 import type { Loaded } from "../../lib/data/load";
 import { sharedWindow } from "../../lib/data/window-cache";
 import { KST_MS } from "../../lib/db/convert";
@@ -32,6 +33,23 @@ function RankList({ foods }: { foods: FoodRank[] }) {
   );
 }
 
+function DayTagList({ tags }: { tags: DayTagStat[] }) {
+  return (
+    <ul className="rank daytagrank">
+      {tags.map((t) => (
+        <li key={t.name} style={t.count === 1 ? { opacity: 0.45 } : undefined}>
+          <span className="rfood">
+            <span className="rname" title={t.name}>#{t.name}</span>
+            <span className="rwith">{t.diff === null ? "비교할 다른 날 없음" : `다른 날보다 ${formatRise(t.diff)}`} · 목표 범위 {t.tir}%</span>
+          </span>
+          <span className="rval">{t.mean} mg/dL</span>
+          <span className="rcnt">{t.count}일</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function InsightsScreen() {
   const sb = useMemo(() => createBrowserSupabase(), []);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -43,6 +61,9 @@ export default function InsightsScreen() {
       .then((w) => setLoaded(w.loaded), (e) => { if (!isSignedOutError(e)) setError(errText(e)); });
   }, [sb]);
 
+  // 대시보드와 같은 일별 통계를 쓴다.
+  const views = useMemo(() => (loaded?.readings.length ? buildPayload(loaded.readings, null, "").views : []), [loaded]);
+
   const calc = useMemo(() => {
     if (!loaded) return null;
     const { flagged, sensors } = splitSensors(loaded.readings);
@@ -51,13 +72,17 @@ export default function InsightsScreen() {
     const meals = opt.key === "all"
       ? loaded.meals
       : loaded.meals.filter((m) => m.eatenAt >= opt.from && m.eatenAt <= opt.to);
-    return { options, opt, rank: rankFoods(meals, mealRises(meals, flagged)), hasReadings: flagged.length > 0 };
-  }, [loaded, key]);
+    const rises = mealRises(meals, flagged);
+    return {
+      options, opt, rank: rankFoods(meals, rises), mealTags: mealTagStats(meals, rises),
+      dayTags: dayTagStats(loaded.dayTags, views.find((v) => v.key === opt.key)?.daily ?? []),
+    };
+  }, [loaded, key, views]);
 
   if (error) return <main><div className="loaded" role="alert">데이터를 불러오지 못했습니다: {error}</div></main>;
   if (!calc) return <main><div className="sub">불러오는 중…</div></main>;
 
-  const { options, opt, rank } = calc;
+  const { options, opt, rank, mealTags, dayTags } = calc;
   const excludedTotal = REASONS.reduce((s, [k]) => s + rank.excluded[k], 0);
   const parts = REASONS.filter(([k]) => rank.excluded[k] > 0).map(([k, l]) => `${l} ${rank.excluded[k]}`);
   const pendingText = rank.pending > 0 ? ` · 혈당 데이터 대기 중 ${rank.pending}회` : "";
@@ -93,6 +118,22 @@ export default function InsightsScreen() {
           ? pendingText.replace(/^ · /, "")
           : `계산에 쓴 식사 ${rank.used}회 · 뺀 식사 ${excludedTotal}회${parts.length ? ` (${parts.join(", ")})` : ""}${pendingText}`}
       </div>}
+
+      <div className="card rankcard">
+        <h2>식사 태그별 상승폭</h2>
+        {mealTags.tags.length > 0 ? (
+          <>
+            <RankList foods={mealTags.tags.map((t) => ({ ...t, name: `#${t.name}` }))} />
+            {mealTags.all && <div className="sub">모든 식사의 평균은 {formatRise(mealTags.all.avgRise)} mg/dL입니다 ({mealTags.all.count}회).</div>}
+          </>
+        ) : <div className="sub">비교할 식사 태그가 없습니다. 기록 화면에서 식사에 태그를 붙이세요.</div>}
+      </div>
+      <div className="card rankcard">
+        <h2>날짜 태그별 평균 혈당</h2>
+        {dayTags.length > 0 ? <DayTagList tags={dayTags} />
+          : <div className="sub">비교할 날짜 태그가 없습니다. 기록 화면에서 날짜에 태그를 붙이세요.</div>}
+      </div>
+      <div className="note">날짜 태그에는 혈당을 하루의 70% 이상 측정한 날만 씁니다. 한 번만 쓴 태그는 흐리게 표시합니다. 차이는 태그 때문이 아닐 수 있습니다.</div>
     </main>
   );
 }

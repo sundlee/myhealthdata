@@ -7,6 +7,7 @@ export interface MealIn {
   unknown: boolean;
   note: string | null;
   bookmarked: boolean;
+  tags?: string[];
   items: { name: string; amount: string | null }[];
 }
 

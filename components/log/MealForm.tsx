@@ -12,6 +12,7 @@ import { useDraft } from "./useDraft";
 type Item = { name: string; amount: string | null };
 
 export interface MealFormProps {
+  /** 새 기록의 종류, 또는 수정할 기록의 저장된 종류 */
   kind: "meal" | "supplement";
   save: (d: MealDraft, id?: string) => Promise<string>;
   names: string[];
@@ -27,8 +28,9 @@ export interface MealFormProps {
 
 const toInput = (naive: number) => new Date(naive).toISOString().slice(0, 16);
 
-export default function MealForm({ kind, save, names, frequent, day, nowTick, initial, onSaved, onDelete }: MealFormProps) {
+export default function MealForm({ kind: savedKind, save, names, frequent, day, nowTick, initial, onSaved, onDelete }: MealFormProps) {
   const time = useTimeField({ initial: initial && toInput(initial.draft.eatenAt), day, nowTick });
+  const [kind, setKind] = useState(savedKind);
   const [items, setItems] = useState<Item[]>(() => initial?.draft.items.map((i) => ({ ...i })) ?? []);
   const [note, setNote] = useState(initial?.draft.note ?? "");
   const [tags, setTags] = useState<string[]>(() => initial?.draft.tags ?? []);
@@ -42,11 +44,12 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const draft = useDraft(day ? { kind: kind, day, ...(initial ? { id: initial.id } : {}) } : null,
-    { time: time.draft, items, note, tags, tagText, bookmarked, confirmed, name, amount },
+  const draft = useDraft(day ? { kind: savedKind, day, ...(initial ? { id: initial.id } : {}) } : null,
+    { time: time.draft, items, note, tags, tagText, bookmarked, confirmed, name, amount, kind },
     (v) => {
       time.restore(v.time); setItems(v.items); setNote(v.note); setTags(v.tags); setTagText(v.tagText);
       setBookmarked(v.bookmarked); setConfirmed(v.confirmed); setName(v.name); setAmount(v.amount);
+      setKind(v.kind ?? savedKind); // 종류를 저장하지 않던 때의 임시 저장에는 값이 없다.
     });
 
   const label = kind === "supplement" ? "약·영양제" : "식사";
@@ -104,6 +107,13 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
   return (
     <div className="card logform">
       {draft.notice}
+      {initial && (
+        <div className="filters lf-kind" role="radiogroup" aria-label="종류">
+          {([["meal", "식사"], ["supplement", "약·영양제"]] as const).map(([k, text]) => (
+            <button key={k} type="button" role="radio" aria-checked={k === kind} onClick={() => setKind(k)}>{text}</button>
+          ))}
+        </div>
+      )}
       <TimeField label="먹은 시각" field={time} />
       {imprecise && (
         <>
@@ -150,7 +160,7 @@ export default function MealForm({ kind, save, names, frequent, day, nowTick, in
         </div>
       )}
 
-      {frequent.length > 0 && (
+      {frequent.length > 0 && kind === savedKind && (
         <>
           <div className="sub">자주 먹은 것 · 누르면 추가</div>
           <div className="lf-sugg">

@@ -274,3 +274,36 @@ test("시각이 정확한 식사와 새 식사에는 시각 확인 버튼이 없
   render(<MealForm kind="meal" save={vi.fn()} names={[]} frequent={[]} />);
   expect(screen.queryByRole("button", { name: "이 시각이 정확함" })).toBeNull();
 });
+
+test("수정: 식사를 약·영양제로 바꿔 저장한다. 저장된 태그와 북마크는 건드리지 않는다", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn().mockResolvedValue("m1");
+  const { id, draft } = draftOf();
+  render(<MealForm kind="meal" save={save} names={[]} frequent={[]} initial={{ id, draft: { ...draft, tags: ["외식"], timePrecise: false } }} />);
+  expect(screen.getByRole("radio", { name: "식사" })).toBeChecked();
+  await user.click(screen.getByRole("radio", { name: "약·영양제" }));
+  expect(screen.getByRole("radio", { name: "약·영양제" })).toBeChecked();
+  expect(screen.queryByLabelText("태그")).toBeNull();
+  expect(screen.queryByRole("button", { name: "이 시각이 정확함" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "수정 저장" }));
+  const sent = save.mock.calls[0][0];
+  expect(sent.kind).toBe("supplement");
+  expect(sent).not.toHaveProperty("tags");
+  expect(sent).not.toHaveProperty("bookmarked");
+});
+
+test("수정: 약·영양제를 식사로 바꾸면 태그를 붙일 수 있다", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn().mockResolvedValue("m1");
+  const { id, draft } = draftOf();
+  render(<MealForm kind="supplement" save={save} names={[]} frequent={[]} initial={{ id, draft: { ...draft, kind: "supplement" } }} />);
+  await user.click(screen.getByRole("radio", { name: "식사" }));
+  await user.type(screen.getByLabelText("태그"), "외식");
+  await user.click(screen.getByRole("button", { name: "수정 저장" }));
+  expect(save.mock.calls[0][0]).toMatchObject({ kind: "meal", tags: ["외식"] });
+});
+
+test("새 기록에는 종류를 바꾸는 버튼이 없다", () => {
+  render(<MealForm kind="meal" save={vi.fn()} names={[]} frequent={[]} />);
+  expect(screen.queryByRole("radio")).toBeNull();
+});

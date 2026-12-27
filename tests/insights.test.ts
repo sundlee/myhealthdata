@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { Flagged } from "../lib/core/process";
 import type { MealIn } from "../lib/core/types";
-import { mealRises, rankFoods, normalizeName, riseText, type MealRise } from "../lib/core/insights";
+import { isPlainDrink, mealRises, rankFoods, normalizeName, riseText, type MealRise } from "../lib/core/insights";
 
 const ms = (s: string) => Date.parse(s + ":00Z");
 const MIN = 60000;
@@ -184,4 +184,27 @@ test("약·영양제: 식사 앞뒤에 먹어도 식사의 상승폭을 계산�
     meal("s2", "2026-12-04T13:00", ["비타민"], { kind: "supplement" }),
   ], curve());
   expect(r).toEqual([{ mealId: "m1", status: "ok", rise: 80 }]);
+});
+
+test.each(["아메리카노", "따뜻한 아메리카노", "아이스 아메리카노", "디카페인 따뜻한 아메리카노", "낙원 카페 - 따뜻한 아메리카노", "얼그레이차", "얼그레이티",
+  "따뜻한 얼그레이차", "보리차", "녹차", "애플민트티", "물", "아메리카노 (그란데)"])("설탕과 우유가 없는 음료: %s", (name) => {
+  expect(isPlainDrink(name)).toBe(true);
+});
+
+test.each(["카페라떼", "허니레몬티", "솔티드 크림 아메리카노", "호박팥차", "유자차", "밀크티", "G7 커피", "제로콜라", "나물", "해산물", "아메리카노 케이크"])("그 밖의 음식과 음료: %s", (name) => {
+  expect(isPlainDrink(name)).toBe(false);
+});
+
+test("차나 아메리카노만 마신 기록은 앞뒤 식사의 계산을 막지 않지만, 자신은 겹침으로 빠진다", () => {
+  const r = mealRises([
+    meal("tea", "2026-12-04T11:30", ["따뜻한 얼그레이차"]), meal("m1", "2026-12-04T12:00", ["피자"]),
+    meal("coffee", "2026-12-04T13:00", ["아메리카노", "물"]),
+  ], curve());
+  expect(r.map((x) => [x.mealId, x.status])).toEqual([["tea", "overlap"], ["m1", "ok"], ["coffee", "overlap"]]);
+});
+
+test("음료를 음식과 함께 먹었거나 내용을 모르면 겹침으로 본다", () => {
+  for (const other of [meal("x", "2026-12-04T13:00", ["아메리카노", "쿠키"]), meal("x", "2026-12-04T13:00", [], { unknown: true })]) {
+    expect(mealRises([meal("m1", "2026-12-04T12:00", ["피자"]), other], curve())[0].status).toBe("overlap");
+  }
 });

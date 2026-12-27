@@ -155,3 +155,11 @@ test("CGM이 정확히 1000행이면 한 번만 읽는다", async () => {
   expect((await loadWindow(fakeSb(), NOW)).readings).toHaveLength(1000);
   expect(ranges.filter(r => r.table === "cgm_readings")).toHaveLength(1);
 });
+
+test("식사 태그와 날짜 태그를 읽는다. 날짜 태그는 시작 날짜 이후만", async () => {
+  db.meals.push({ id: "m1", eaten_at: toTimestamptz(START), kind: "meal", time_precise: true, unknown: false, note: null, bookmarked: false, tags: ["외식"], meal_items: [] });
+  db.day_tags = [{ date: "2026-12-05", tags: ["여행"] }, { date: "2026-09-01", tags: ["옛날"] }];
+  const res = await loadWindow(fakeSb(), NOW);
+  expect(res.meals[0].tags).toEqual(["외식"]);
+  expect(res.dayTags).toEqual({ "2026-12-05": ["여행"] });
+});
