@@ -75,6 +75,25 @@ describe("mealRises", () => {
     expect(mealRises([meal("m1", "2026-12-04T15:00", ["피자"])], rows)).toEqual([{ mealId: "m1", status: "pending", rise: null }]);
   });
 
+  test("직전 2시간 안에 다른 식사가 있으면 뒤 식사도 overlap", () => {
+    const long = rowsFrom("2026-12-04T11:00", Array.from({ length: 61 }, () => 100)); // 11:00~16:00
+    const status = (second: string) =>
+      mealRises([meal("m1", "2026-12-04T12:00", ["피자"]), meal("m2", second, ["밥"])], long)[1].status;
+    expect(status("2026-12-04T13:00")).toBe("overlap");
+    expect(status("2026-12-04T14:01")).toBe("ok");
+  });
+
+  test("식후 2시간이 끝나기 전에 CGM이 끝나면 pending", () => {
+    const status = (at: string) => mealRises([meal("m1", at, ["피자"])], rows)[0].status;
+    expect(status("2026-12-04T13:30")).toBe("pending");
+    expect(status("2026-12-04T12:20")).toBe("pending"); // 값이 19개 이상이어도 아직 끝나지 않았다
+  });
+
+  test("CGM이 끝나지 않았어도 다른 식사와 겹치면 overlap", () => {
+    const r = mealRises([meal("m1", "2026-12-04T13:00", ["피자"]), meal("m2", "2026-12-04T13:30", ["밥"])], rows);
+    expect(r.map((x) => x.status)).toEqual(["overlap", "overlap"]);
+  });
+
   test("시각 부정확 → imprecise", () => {
     expect(mealRises([meal("m1", "2026-12-04T12:00", ["피자"], { timePrecise: false })], rows)).toEqual([
       { mealId: "m1", status: "imprecise", rise: null },
