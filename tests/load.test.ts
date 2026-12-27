@@ -41,7 +41,7 @@ const START = Date.parse("2026-09-14T00:00:00Z");
 
 beforeEach(() => {
   ranges = [];
-  db = { cgm_readings: [], health_daily: [], meals: [], weights: [], day_notes: [], uploads: [] };
+  db = { cgm_readings: [], health_daily: [], meals: [], weights: [], blood_pressures: [], day_notes: [], uploads: [] };
 });
 
 test("CGM 2500행을 1000행씩 3번 나눠 읽는다", async () => {
@@ -106,6 +106,19 @@ test("식사, 메모는 시작 날짜 이후만, 체중은 그 직전 기록 하
   }]);
   expect(res.weights).toEqual([{ date: "2026-09-01", time: null, kg: 90 }, { date: "2026-12-03", time: null, kg: 89.4 }, { date: "2026-12-09", time: "07:10", kg: 88.0 }]);
   expect(res.notes).toEqual({ "2026-12-05": "CGM 센서 교체" });
+});
+
+test("혈압은 시작 날짜 이후만 앱 형식으로 읽는다", async () => {
+  db.blood_pressures.push(
+    { measured_on: "2026-12-09", measured_time: "21:00:00", systolic: 118, diastolic: 76, pulse: null, note: null },
+    { measured_on: "2026-12-09", measured_time: "07:10:00", systolic: 120, diastolic: 80, pulse: 65, note: "아침" },
+    { measured_on: "2026-09-01", measured_time: "07:00:00", systolic: 130, diastolic: 85, pulse: 70, note: null },
+  );
+  const res = await loadWindow(fakeSb(), NOW);
+  expect(res.bloodPressures).toEqual([
+    { date: "2026-12-09", time: "07:10", systolic: 120, diastolic: 80, pulse: 65, note: "아침" },
+    { date: "2026-12-09", time: "21:00", systolic: 118, diastolic: 76, pulse: null, note: null },
+  ]);
 });
 
 test("health exportDay는 모든 health 업로드 중 가장 늦은 export_day", async () => {

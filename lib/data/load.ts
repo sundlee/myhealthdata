@@ -1,9 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { HealthData, Reading } from "../core/process";
-import type { MealIn, WeightIn } from "../core/types";
+import type { BloodPressureIn, MealIn, WeightIn } from "../core/types";
 import { snapToSensor, windowStart } from "../core/window";
 import { fromTimestamptz, kstDate, rowsToHealth, rowToReading, toTimestamptz } from "../db/convert";
-import type { CgmRow, DayNoteRow, HealthRow, MealItemRow, MealRow, WeightRow } from "../db/types";
+import type { BloodPressureRow, CgmRow, DayNoteRow, HealthRow, MealItemRow, MealRow, WeightRow } from "../db/types";
 import { CHUNK } from "./upload";
 
 export interface Loaded {
@@ -11,6 +11,7 @@ export interface Loaded {
   health: HealthData | null;
   meals: MealIn[];
   weights: WeightIn[];
+  bloodPressures: BloodPressureIn[];
   notes: Record<string, string>;
 }
 
@@ -23,7 +24,7 @@ function rows<T>({ data, error }: { data: unknown; error: { message: string } | 
   return (data ?? []) as T[];
 }
 
-/** 최근 90일(경계에 걸린 센서는 처음부터)의 혈당, 건강, 식사, 체중, 메모를 읽는다. */
+/** 최근 90일(경계에 걸린 센서는 처음부터)의 혈당, 건강, 식사, 체중, 혈압, 메모를 읽는다. */
 export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<Loaded> {
   const boundary = windowStart(nowNaive);
 
@@ -48,7 +49,7 @@ export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<
     if (page.length < CHUNK) break;
   }
 
-  const [healthRows, mealRows, weightRows, priorWeight, noteRows, uploadRows] = await Promise.all([
+  const [healthRows, mealRows, weightRows, priorWeight, pressureRows, noteRows, uploadRows] = await Promise.all([
     sb.from("health_daily").select("date, metric, value").gte("date", startDay).then(rows<HealthRow>),
     sb.from("meals").select("id, eaten_at, kind, time_precise, unknown, note, bookmarked, meal_items(position, name, amount)")
       .gte("eaten_at", startTs).order("eaten_at").then(rows<MealWithItems>),
@@ -58,6 +59,8 @@ export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<
     sb.from("weights").select("measured_on, measured_time, kg").lt("measured_on", startDay)
       .order("measured_on", { ascending: false }).order("measured_time", { ascending: true, nullsFirst: true }).limit(1)
       .then(rows<Pick<WeightRow, "measured_on" | "measured_time" | "kg">>),
+    sb.from("blood_pressures").select("measured_on, measured_time, systolic, diastolic, pulse, note").gte("measured_on", startDay)
+      .order("measured_on").order("measured_time", { nullsFirst: true }).then(rows<Omit<BloodPressureRow, "id">>),
     sb.from("day_notes").select("date, note").gte("date", startDay).then(rows<DayNoteRow>),
     sb.from("uploads").select("export_day").eq("kind", "health").then(rows<{ export_day: string | null }>),
   ]);
@@ -79,8 +82,12 @@ export async function loadWindow(sb: SupabaseClient, nowNaive: number): Promise<
   const weights: WeightIn[] = [...priorWeight, ...weightRows].map(w => ({
     date: w.measured_on, time: w.measured_time ? w.measured_time.slice(0, 5) : null, kg: Number(w.kg),
   }));
+  const bloodPressures: BloodPressureIn[] = pressureRows.map(b => ({
+    date: b.measured_on, time: b.measured_time ? b.measured_time.slice(0, 5) : null,
+    systolic: b.systolic, diastolic: b.diastolic, pulse: b.pulse, note: b.note,
+  }));
   const notes: Record<string, string> = {};
   for (const n of noteRows) notes[n.date] = n.note;
 
-  return { readings, health, meals, weights, notes };
+  return { readings, health, meals, weights, bloodPressures, notes };
 }

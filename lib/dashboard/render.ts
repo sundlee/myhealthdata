@@ -4,17 +4,21 @@
  */
 import type { Payload } from "../core/process";
 import { bmiByDay, HEIGHT_CM, mealMarkers } from "../core/overlay";
-import type { MealIn, MealMarker } from "../core/types";
+import type { BloodPressureIn, MealIn, MealMarker } from "../core/types";
 
 type View = Payload["views"][number];
 type BandKey = keyof View["cgm"]["bands"];
 /** meals는 불러온 전체 식사 기록이다. 선택한 보기 구간에 맞춰 mealMarkers로 거른다. */
-export interface DashboardExtra { meals: MealIn[]; weightByDate: Record<string, number>; notes: Record<string, string> }
+export interface DashboardExtra {
+  meals: MealIn[]; weightByDate: Record<string, number>; notes: Record<string, string>;
+  /** 측정한 순서대로 둔다. */
+  bloodPressures: BloodPressureIn[];
+}
 
 let root: HTMLElement | null = null;
 let D: Payload | null = null;
 let V: View | null = null;
-/** 식사, 체중, 메모 */
+/** 식사, 체중, 메모, 혈압 */
 let X: DashboardExtra | null = null;
 
 const $ = (id: string) => root!.querySelector<HTMLElement>("#" + id)!;
@@ -59,6 +63,17 @@ const DASH_HTML = `
 <div class="sub" id="bmiDesc"></div>
 <div class="card" id="bmiCard">
   <div class="chart" id="bmi"></div>
+</div>
+
+<h2>혈압</h2>
+<div class="sub" id="bpDesc"></div>
+<div class="card" id="bpCard">
+  <div class="tiles" id="bpTiles"></div>
+  <div class="legend">
+    <span><i class="ln" style="background:var(--s1)"></i>수축기 (mmHg)</span>
+    <span><i class="ln" style="background:var(--s2)"></i>이완기 (mmHg)</span>
+  </div>
+  <div class="chart" id="bp"></div>
 </div>
 
 <h2>하루 혈당 패턴 (AGP)</h2>
@@ -467,6 +482,39 @@ function renderCharts() {
               { ys: vals, color: BMI }],
       tip: i => `${B[i].date}<br>BMI <b>${B[i].bmi.toFixed(1)}</b><br>체중 ${B[i].kg.toFixed(1)}kg` +
         (B[i].weighedOn === B[i].date ? "" : ` (${B[i].weighedOn} 입력)`),
+    });
+  }
+
+  // 혈압
+  const P = X!.bloodPressures.filter(b => b.date >= dayFrom && b.date <= dayTo);
+  $("bpDesc").textContent = P.length
+    ? "점은 측정 한 번입니다. 평균은 선택한 구간의 모든 측정값으로 계산합니다."
+    : "이 구간에 혈압 기록이 없습니다. 기록 화면에서 혈압을 입력하면 보여줍니다.";
+  $("bpCard").hidden = !P.length;
+  if (!P.length) { $("bpTiles").innerHTML = ""; $("bp").innerHTML = ""; }
+  else {
+    const sys = P.map(b => b.systolic), dia = P.map(b => b.diastolic);
+    const pulses = P.map(b => b.pulse).filter((p): p is number => p != null);
+    const avg = (ns: number[]) => Math.round(ns.reduce((s, n) => s + n, 0) / ns.length);
+    $("bpTiles").innerHTML = ([
+      ["평균 혈압", `${avg(sys)}/${avg(dia)}`, "mmHg"],
+      ["평균 맥박", pulses.length ? avg(pulses) : "–", pulses.length ? "bpm" : ""],
+      ["측정 횟수", P.length, "회"],
+    ] as const).map(([l, val, u]) =>
+      `<div class="tile"><div class="l">${l}</div><div class="v">${val}${u && `<span class="u">${u}</span>`}</div></div>`).join("");
+    // 날짜 눈금이 그날 칸의 가운데이므로 정오를 눈금 위에 둔다. 시각을 모르는 기록도 가운데에 둔다.
+    const at = (b: BloodPressureIn) => tms(`${b.date}T${b.time ?? "12:00"}`) - 43200000;
+    chart("bp", {
+      label: "수축기와 이완기 혈압", h: 220, xs: P.map(at),
+      x: dayAxis,
+      y: { min: Math.floor((Math.min(...dia) - 5) / 10) * 10, max: Math.ceil((Math.max(...sys) + 5) / 10) * 10 },
+      lines: [{ ys: dia, color: MEAN, dots: true }, { ys: sys, color: S1, dots: true }],
+      tip: i => {
+        const b = P[i], memo = b.note?.trim();
+        return `${b.date}${b.time ? ` ${b.time}` : ""}<br>수축기 <b>${b.systolic}</b> mmHg<br>이완기 <b>${b.diastolic}</b> mmHg` +
+          (b.pulse != null ? `<br>맥박 ${b.pulse} bpm` : "") +
+          (memo ? `<div class="memo">메모: ${esc(memo)}</div>` : "");
+      },
     });
   }
 

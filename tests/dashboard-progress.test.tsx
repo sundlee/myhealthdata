@@ -13,7 +13,7 @@ vi.mock("../lib/supabase/auth-guard", async original => ({
 import Dashboard from "../components/dashboard/Dashboard";
 import { SignedOutError } from "../lib/supabase/auth-guard";
 
-const EMPTY = { readings: [], health: null, meals: [], weights: [], notes: {} };
+const EMPTY = { readings: [], health: null, meals: [], weights: [], bloodPressures: [], notes: {} };
 const CSV = "h\n1,2026-12-13T08:00:00,EGV,,,,,100,,,,,60,T1\n";
 const csvFile = () => new File([CSV], "a.csv", { type: "text/csv" });
 const RESULT = { rows: 1, from: "2026-12-12T23:00:00.000Z", to: "2026-12-12T23:00:00.000Z" };

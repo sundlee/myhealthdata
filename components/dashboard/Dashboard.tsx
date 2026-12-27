@@ -120,7 +120,9 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (payload && loaded && rootRef.current) {
-      renderDashboard(rootRef.current, payload, { meals: loaded.meals, weightByDate: weightByDate(loaded.weights), notes: loaded.notes });
+      renderDashboard(rootRef.current, payload, {
+        meals: loaded.meals, weightByDate: weightByDate(loaded.weights), notes: loaded.notes, bloodPressures: loaded.bloodPressures,
+      });
     }
   }, [payload, loaded]);
 
