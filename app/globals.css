@@ -157,6 +157,8 @@ footer{margin-top:40px;color:var(--ink2);font-size:12px}
 .logscreen input,.logscreen textarea{font:inherit;font-size:16px;min-width:0;width:100%;background:var(--surface);color:var(--ink);
   border:1px solid var(--border);border-radius:8px;padding:6px 10px}
 .logscreen textarea{display:block;box-sizing:border-box;min-height:72px;line-height:1.5;resize:vertical}
+.signout{margin-top:24px}
+.signout .btn{width:100%}
 .logscreen .filters{margin-top:12px}
 .logscreen .lf-kind{margin:0 0 12px}
 .logscreen .filters button{flex:1}
