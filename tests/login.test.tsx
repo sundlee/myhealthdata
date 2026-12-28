@@ -106,3 +106,16 @@ test("코드 확인이 예외를 던져도 실패를 알린다", async () => {
   await submitCode("123456");
   expect(await screen.findByText(VERIFY_FAILED)).toBeInTheDocument();
 });
+
+test("코드 요청 버튼을 연달아 눌러도 메일은 한 번만 요청한다", async () => {
+  let finish!: (v: { error: null }) => void;
+  mocks.signInWithOtp.mockReturnValue(new Promise((r) => { finish = r; }));
+  submit();
+  const form = screen.getByPlaceholderText("이메일").closest("form")!;
+  fireEvent.submit(form);
+  expect(mocks.signInWithOtp).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "보내는 중…" })).toBeDisabled();
+  finish({ error: null });
+  expect(await screen.findByText(SENT)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "로그인 코드 받기" })).toBeEnabled();
+});

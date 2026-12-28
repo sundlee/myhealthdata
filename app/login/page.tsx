@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { goHome } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<"idle" | "sent" | "limited" | "error" | "badCode" | "verifyError">("idle");
+  // 연달아 누르면 메일이 여러 개 발송된다. ref로 즉시 막고, state로 버튼에 표시한다.
+  const sendingRef = useRef(false);
+  const [sending, setSending] = useState(false);
   // 코드를 받은 이메일. 값이 있으면 코드 입력란을 보여 준다.
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -16,6 +19,9 @@ export default function LoginPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    setSending(true);
     try {
       const supabase = createBrowserSupabase();
       const { error } = await supabase.auth.signInWithOtp({
@@ -32,6 +38,9 @@ export default function LoginPage() {
       else setStatus("error");
     } catch {
       setStatus("error");
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
     }
   }
 
@@ -62,7 +71,9 @@ export default function LoginPage() {
           type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
           placeholder="이메일" style={{ width: "100%", height: 44, marginBottom: 12 }}
         />
-        <button type="submit" style={{ width: "100%", height: 44 }}>로그인 코드 받기</button>
+        <button type="submit" disabled={sending} style={{ width: "100%", height: 44 }}>
+          {sending ? "보내는 중…" : "로그인 코드 받기"}
+        </button>
       </form>
       {sentTo && (
         <form onSubmit={verify} style={{ marginTop: 24 }}>
