@@ -77,6 +77,8 @@ async function retrySkew<T>(fn: () => Promise<T>, wait: (ms: number) => Promise<
 }
 
 export const goToLogin = () => window.location.assign("/login");
+/** 새 세션 쿠키가 서버에 전달되도록 페이지 전체를 다시 불러온다. */
+export const goHome = () => window.location.assign("/");
 
 export async function withAuth<T>(
   sb: AuthClient, fn: () => Promise<T>, onSignedOut: () => void = goToLogin, now = Date.now(),

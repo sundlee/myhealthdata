@@ -23,7 +23,7 @@ Next.js(App Router, TypeScript)와 Supabase로 만든다.
 - 배포할 때 테스트를 먼저 실행한다. 테스트가 실패하면 배포하지 않는다. 이 설정은 `vercel.json`에 있다.
 - 보호가 두 겹이다.
   1. Vercel Deployment Protection. 사이트를 열려면 Vercel 계정으로 로그인한다.
-  2. 앱 로그인. 이메일 매직 링크로 로그인한다.
+  2. 앱 로그인. 이메일로 받은 숫자 코드로 로그인한다.
 - 계정은 하나만 쓴다. 회원가입은 막혀 있다.
 - 모든 테이블에 행 수준 보안(RLS)이 켜져 있다. 로그인한 본인의 행만 읽고 쓴다.
 - `data/`와 `.env*` 파일은 업로드하지 않는다. 이 설정은 `.vercelignore`에 있다.
@@ -38,8 +38,10 @@ Next.js(App Router, TypeScript)와 Supabase로 만든다.
 2. Authentication → URL Configuration을 설정한다. 로그인 요청의 `emailRedirectTo`가 허용 목록에 있어야 하므로 이 설정은 필수다.
    - Site URL: 배포 주소(production URL)
    - Redirect URLs: `https://myhealthdata-beta.vercel.app/auth/confirm`, `http://localhost:3000/auth/confirm`
-3. Magic Link 메일 템플릿은 바꾸지 않는다. 기본 템플릿을 쓴다.
-   로그인 링크는 요청한 브라우저와 같은 브라우저에서 열어야 한다.
+3. Authentication → Email Templates에서 "Magic link or OTP" 템플릿을 바꾼다.
+   - 본문에 `{{ .Token }}`을 넣는다. 예: `<p>로그인 코드: {{ .Token }}</p>`
+   - `{{ .ConfirmationURL }}` 링크는 뺀다. 다른 앱이 링크를 미리 열면 코드도 함께 무효가 된다.
+   - 2026-06-03 이후 만든 Free 요금제 프로젝트는 기본 메일 서비스로는 템플릿을 바꿀 수 없다. 먼저 사용자 지정 SMTP를 설정한다.
 4. Authentication → Users → Add user로 사용자 한 명을 만든다. 이메일은 `<내 이메일>`로 넣는다.
 5. 사용자를 만든 뒤 "Allow new users to sign up"을 끈다.
 6. `.env.local`에 `NEXT_PUBLIC_SUPABASE_URL`과 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`를 넣는다.
