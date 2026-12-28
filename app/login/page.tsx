@@ -6,8 +6,8 @@ import { createBrowserSupabase } from "../../lib/supabase/client";
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<"idle" | "sent" | "limited" | "error">("idle");
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(new URLSearchParams(window.location.search).has("error")), []);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => setFailed(new URLSearchParams(window.location.search).get("error")), []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -39,7 +39,13 @@ export default function LoginPage() {
       {status === "sent" && <p>메일로 로그인 링크를 보냈습니다.</p>}
       {status === "limited" && <p>잠시 후 다시 시도하세요.</p>}
       {status === "error" && <p>로그인 링크를 보내지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.</p>}
-      {failed && status === "idle" && <p>로그인 링크가 만료되었거나 다른 브라우저에서 열렸습니다. 다시 요청하세요.</p>}
+      {failed && status === "idle" && (
+        <p>
+          {failed === "used"
+            ? "이미 사용된 링크이거나 만료된 링크입니다. 로그인 링크를 다시 요청하세요."
+            : "로그인 링크가 만료되었거나 다른 브라우저에서 열렸습니다. 다시 요청하세요."}
+        </p>
+      )}
     </main>
   );
 }

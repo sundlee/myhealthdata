@@ -41,6 +41,8 @@ export async function GET(req: NextRequest) {
     supabaseError: params.get("error_code"),
   });
   url.pathname = "/login";
-  url.search = "?error=1";
+  // Supabase는 이미 사용된 링크와 만료된 링크를 모두 otp_expired로 알린다.
+  const used = (failure?.code ?? params.get("error_code")) === "otp_expired";
+  url.search = used ? "?error=used" : "?error=1";
   return NextResponse.redirect(url);
 }

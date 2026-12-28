@@ -55,9 +55,17 @@ describe("auth/confirm", () => {
   });
 
   it("error 파라미터가 있으면 code가 있어도 /login?error=1로 보낸다", async () => {
-    const res = await call("?error=access_denied&error_code=otp_expired&code=abc");
+    const res = await call("?error=access_denied&error_code=bad_oauth_state&code=abc");
     expect(target(res)).toBe("http://localhost:3000/login?error=1");
     expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
+  });
+
+  it("이미 사용되었거나 만료된 링크이면 /login?error=used로 보낸다", async () => {
+    const res = await call("?error=access_denied&error_code=otp_expired&code=abc");
+    expect(target(res)).toBe("http://localhost:3000/login?error=used");
+    expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
+    auth.verifyOtp.mockResolvedValue({ error: { message: "bad", code: "otp_expired", status: 403 } });
+    expect(target(await call("?token_hash=h&type=email"))).toBe("http://localhost:3000/login?error=used");
   });
 
   it("파라미터가 없으면 /login?error=1로 보낸다", async () => {
