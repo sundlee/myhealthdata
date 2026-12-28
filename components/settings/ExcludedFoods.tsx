@@ -64,7 +64,7 @@ export default function ExcludedFoods({ sb }: { sb: SupabaseClient }) {
   return (
     <section className="card rankcard logform" aria-labelledby="excluded-foods">
       <div>
-        <h2 id="excluded-foods">예외 음식 목록</h2>
+        <h2 id="excluded-foods">혈당을 많이 올린 음식 예외</h2>
         <div className="sub">여기에 넣은 음식은 연관성 화면의 &quot;혈당을 많이 올린 음식&quot; 목록에 나오지 않습니다. 기록한 이름과 똑같아야 합니다.</div>
       </div>
       {failed && <div role="alert" className="lf-err">예외 음식 목록을 불러오지 못했습니다. 화면을 새로고침하세요.</div>}
