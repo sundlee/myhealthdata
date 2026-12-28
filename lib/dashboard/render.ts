@@ -127,8 +127,6 @@ ${RECORDS_HTML}
 <div class="grid2">
   <div class="card"><div class="ct">일별 걸음 수</div><div class="sub" id="stepsAvg"></div><div class="chart" id="steps"></div></div>
   <div class="card"><div class="ct">일별 운동 시간 (분)</div><div class="sub" id="exerAvg"></div><div class="chart" id="exer"></div></div>
-  <div class="card"><div class="ct">VO₂ Max (mL/kg/min)</div><div class="sub" id="vo2Avg"></div><div class="chart" id="vo2"></div></div>
-  <div class="card"><div class="ct">걷기 평균 심박수 (bpm)</div><div class="sub" id="whrAvg"></div><div class="chart" id="whr"></div></div>
 </div>
 
 `;
@@ -662,20 +660,6 @@ function renderCharts() {
       y: { min: 0, max: Math.max(...arr.map(r => r[1])) * 1.08 || 1 },
       bars: { ys: arr.map(r => r[1]), color: S1 },
       tip: i => `${arr[i][0]}<br><b>${fmt(arr[i][1])}</b> ${unit}`,
-    });
-  }
-
-  for (const [id, arr, unit] of [["vo2", pick(d.health.vo2), "mL/kg/min"], ["whr", pick(d.health.walkHr), "bpm"]] as const) {
-    $(id + "Avg").textContent = avgText(arr, unit, 1);
-    if (!arr.length) { $(id).textContent = ""; continue; }
-    const xs = arr.map(r => tms(r[0] + "T00:00")), ys = arr.map(r => r[1]);
-    const lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo) * .2 || 2;
-    chart(id, {
-      label: id, h: 200, xs,
-      x: { min: x0 - 43200000, max: x1 + 43200000, ticks },
-      y: { min: Math.floor(lo - pad), max: Math.ceil(hi + pad) },
-      lines: [{ ys, color: S1, gap: 3 * 86400000, dots: arr.length <= 40 }],
-      tip: i => `${arr[i][0]}<br><b>${arr[i][1]}</b> ${unit}`,
     });
   }
 }
