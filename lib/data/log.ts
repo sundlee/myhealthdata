@@ -239,12 +239,17 @@ export async function paged<T>(page: (from: number, to: number) => PromiseLike<{
   }
 }
 
+/** 지금까지 기록한 음식과 약·영양제 이름. 가나다순. */
+export async function loadItemNames(sb: SupabaseClient): Promise<string[]> {
+  const rows = await paged<{ name: string }>((a, b) => sb.from("meal_items").select("name").order("id").range(a, b));
+  return [...new Set(rows.map((r) => r.name))].sort(byKo);
+}
+
 export async function loadItemHistory(sb: SupabaseClient, nowNaive: number): Promise<{
   names: string[];
   recent: { name: string; amount: string | null; eatenAt: number; kind: "meal" | "supplement" }[];
 }> {
-  const nameRows = await paged<{ name: string }>((a, b) => sb.from("meal_items").select("name").order("id").range(a, b));
-  const names = [...new Set(nameRows.map((r) => r.name))].sort(byKo);
+  const names = await loadItemNames(sb);
 
   const since = toTimestamptz(nowNaive - 30 * DAY);
   const mealRows = await paged<{ eaten_at: string; kind: "meal" | "supplement"; meal_items: { name: string; amount: string | null }[] | null }>(

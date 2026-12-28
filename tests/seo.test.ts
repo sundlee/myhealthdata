@@ -3,12 +3,14 @@ import { DESCRIPTION, pageMetadata } from "../lib/seo";
 import * as main from "../app/(app)/page";
 import * as log from "../app/(app)/log/page";
 import * as insights from "../app/(app)/insights/page";
+import * as settings from "../app/(app)/settings/page";
 
 describe("SEO metadata", () => {
   test.each([
     ["/", main, "메인 - 나의 건강 데이터"],
     ["/log", log, "기록 - 나의 건강 데이터"],
     ["/insights", insights, "연관성 - 나의 건강 데이터"],
+    ["/settings", settings, "설정 - 나의 건강 데이터"],
   ])("%s 페이지 제목과 설명, 이미지", (_path, mod, title) => {
     const m = (mod as { metadata: ReturnType<typeof pageMetadata> }).metadata;
     expect(m.title).toBe(title);

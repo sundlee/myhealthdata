@@ -16,6 +16,7 @@ const rows: Record<string, () => Record<string, unknown>> = {
   blood_pressures: () => ({ user_id: uid(), measured_on: "2026-12-13", systolic: 120, diastolic: 80 }),
   day_notes: () => ({ user_id: uid(), date: "2026-12-13", note: "x" }),
   day_tags: () => ({ user_id: uid(), date: "2026-12-13", tags: ["x"] }),
+  excluded_foods: () => ({ user_id: uid(), name: "x" }),
   cgm_readings: () => ({ user_id: uid(), t: "2026-12-13T12:00:00+09:00", g: 100, transmitter_id: "x" }),
   health_daily: () => ({ user_id: uid(), date: "2026-12-13", metric: "steps", value: 1 }),
   uploads: () => ({

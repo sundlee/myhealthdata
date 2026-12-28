@@ -7,6 +7,7 @@ const LINKS = [
   { href: "/", label: "대시보드" },
   { href: "/log", label: "기록" },
   { href: "/insights", label: "연관성" },
+  { href: "/settings", label: "설정" },
 ];
 
 export default function BottomNav() {

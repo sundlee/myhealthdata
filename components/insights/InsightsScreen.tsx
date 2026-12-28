@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { EXCLUDE_LABELS, formatRise, mealRises, periodOptions, rankFoods, type ExcludeReason, type FoodRank } from "../../lib/core/insights";
 import { dayTagStats, mealTagStats, type DayTagStat } from "../../lib/core/tagstats";
 import { buildPayload, splitSensors } from "../../lib/core/process";
+import { loadExcludedFoods } from "../../lib/data/excluded-foods";
 import type { Loaded } from "../../lib/data/load";
 import { sharedWindow } from "../../lib/data/window-cache";
 import { KST_MS } from "../../lib/db/convert";
@@ -53,12 +55,16 @@ function DayTagList({ tags }: { tags: DayTagStat[] }) {
 export default function InsightsScreen() {
   const sb = useMemo(() => createBrowserSupabase(), []);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  // null이면 불러오지 못한 상태다.
+  const [exempt, setExempt] = useState<string[] | null>([]);
   const [error, setError] = useState<string | null>(null);
   const [key, setKey] = useState("all");
 
   useEffect(() => {
+    // 예외 음식을 못 읽어도 순위는 보여준다. 목록이 바뀌어 보이지 않도록 함께 기다린다.
+    const foods = withAuth(sb, () => loadExcludedFoods(sb)).catch((e) => { if (!isSignedOutError(e)) console.error(e); return null; });
     withAuth(sb, () => sharedWindow(sb, Date.now() + KST_MS))
-      .then((w) => setLoaded(w.loaded), (e) => { if (!isSignedOutError(e)) setError(errText(e)); });
+      .then(async (w) => { setExempt(await foods); setLoaded(w.loaded); }, (e) => { if (!isSignedOutError(e)) setError(errText(e)); });
   }, [sb]);
 
   // 대시보드와 같은 일별 통계를 쓴다.
@@ -86,6 +92,8 @@ export default function InsightsScreen() {
   const excludedTotal = REASONS.reduce((s, [k]) => s + rank.excluded[k], 0);
   const parts = REASONS.filter(([k]) => rank.excluded[k] > 0).map(([k, l]) => `${l} ${rank.excluded[k]}`);
   const pendingText = rank.pending > 0 ? ` · 혈당 데이터 대기 중 ${rank.pending}회` : "";
+  const high = rank.high.filter((f) => !exempt?.includes(f.name));
+  const hidden = rank.high.length - high.length;
   const empty = rank.high.length === 0 && rank.low.length === 0;
 
   return (
@@ -103,7 +111,9 @@ export default function InsightsScreen() {
         <>
           <div className="card rankcard">
             <h2>혈당을 많이 올린 음식</h2>
-            {rank.high.length ? <RankList foods={rank.high} /> : <div className="sub">없음</div>}
+            {high.length ? <RankList foods={high} /> : <div className="sub">없음</div>}
+            {hidden > 0 && <div className="sub">예외 음식 {hidden}개를 뺐습니다. <Link href="/settings">설정</Link></div>}
+            {!exempt && <div role="alert" className="lf-err">예외 음식 목록을 불러오지 못했습니다. 모든 음식을 보여줍니다.</div>}
           </div>
           <div className="card rankcard">
             <h2>혈당을 거의 올리지 않은 음식</h2>
