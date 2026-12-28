@@ -122,7 +122,7 @@ ${RECORDS_HTML}
   <div class="note">† 센서 교체 직후 측정값을 뺀 날입니다. 이 날의 값은 남은 측정값으로만 계산했습니다.</div>
 </div>
 
-<h2>활동과 심폐 체력</h2>
+<h2>활동</h2>
 <div class="sub" id="healthNote"></div>
 <div class="grid2">
   <div class="card"><div class="ct">일별 걸음 수</div><div class="sub" id="stepsAvg"></div><div class="chart" id="steps"></div></div>
