@@ -12,13 +12,13 @@ const meal = (id: string, t: string, bookmarked: boolean): MealIn => ({
   items: [{ name: id, amount: null }],
 });
 
-test("혈당 기록: 북마크한 식사의 세로선은 다른 색이고 툴팁에 북마크를 적는다", () => {
+test("일별 혈당 추이: 북마크한 식사의 세로선은 다른 색이고 툴팁에 북마크를 적는다", () => {
   document.documentElement.style.setProperty("--s2", "orange");
   document.documentElement.style.setProperty("--bm", "magenta");
   const root = document.createElement("div");
   document.body.append(root);
   renderDashboard(root, payload, {
-    meals: [meal("보통", "2026-11-02T08:00", false), meal("특식", "2026-11-03T08:00", true)], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [],
+    meals: [meal("보통", "2026-11-01T08:00", false), meal("특식", "2026-11-01T18:00", true)], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [],
   });
   const trace = root.querySelector("#trace")!;
   expect(trace.querySelectorAll('line[stroke="orange"]')).toHaveLength(1);
@@ -34,14 +34,14 @@ test("혈당 기록: 북마크한 식사의 세로선은 다른 색이고 툴팁
   expect(trace.previousElementSibling!.textContent).toContain("북마크한 식사");
 });
 
-test("혈당 기록: 식사 툴팁 맨 아래에 메모를 적고, 메모가 없으면 적지 않는다", () => {
+test("일별 혈당 추이: 식사 툴팁 맨 아래에 메모를 적고, 메모가 없으면 적지 않는다", () => {
   const root = document.createElement("div");
   document.body.append(root);
   renderDashboard(root, payload, {
     meals: [
-      { ...meal("두유", "2026-11-02T08:00", false), note: "첫 줄\n<b>둘째</b>" },
-      meal("오이", "2026-11-03T08:00", false),
-      { ...meal("감자", "2026-11-03T12:00", false), note: "  " },
+      { ...meal("두유", "2026-11-01T08:00", false), note: "첫 줄\n<b>둘째</b>" },
+      meal("오이", "2026-11-01T12:00", false),
+      { ...meal("감자", "2026-11-01T18:00", false), note: "  " },
     ], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [],
   });
   const hits = root.querySelectorAll('#trace line[stroke="transparent"]');
@@ -184,11 +184,11 @@ test("혈당 데이터가 없어도 최근 90일의 혈압과 BMI를 그리고, 
   expect(root.querySelector("#trace")).toBeNull();
 });
 
-test("혈당 기록: 식사 툴팁에 혈당 상승폭을 적는다", () => {
+test("일별 혈당 추이: 식사 툴팁에 혈당 상승폭을 적는다", () => {
   const root = mount();
   const rises: MealRise[] = [{ mealId: "두유", status: "ok", rise: 42 }];
   renderDashboard(root, payload, {
-    meals: [meal("두유", "2026-11-02T08:00", false), meal("오이", "2026-11-03T08:00", false)], rises, weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [],
+    meals: [meal("두유", "2026-11-01T08:00", false), meal("오이", "2026-11-01T18:00", false)], rises, weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [],
   });
   const [a, b] = root.querySelectorAll('#trace line[stroke="transparent"]');
   const tip = root.querySelector("#trace .tip")!;
@@ -216,15 +216,16 @@ const openDays = () => {
   return { root, select, choose, button, markers };
 };
 
-test("하루 보기: 처음에는 구간 전체이고, 측정값이 있는 날짜를 최근 순서로 고를 수 있다", () => {
+test("하루 보기: 처음에는 구간의 첫날이고, 측정값이 있는 날짜를 최근 순서로 고를 수 있다", () => {
   const { root, select, button } = openDays();
-  expect(select().value).toBe("");
+  expect(root.querySelector("#traceTitle")!.textContent).toBe("일별 혈당 추이");
+  expect(select().value).toBe("2026-11-01");
   const values = [...select().options].map(o => o.value);
-  expect(values[0]).toBe("");
-  expect(values.slice(1)).toEqual([...new Set<string>(payload.trace.map((r: [string]) => r[0].slice(0, 10)))].sort().reverse());
+  expect(values).toEqual([...new Set<string>(payload.trace.map((r: [string]) => r[0].slice(0, 10)))].sort().reverse());
   expect([...select().options].find(o => o.value === "2026-11-03")!.textContent).toBe("11/3 (화)");
-  expect(button("전날").disabled && button("다음날").disabled).toBe(true);
-  expect(root.querySelector<HTMLElement>("#dayInfo")!.hidden).toBe(true);
+  expect(button("전날").disabled).toBe(true);
+  expect(button("다음날").disabled).toBe(false);
+  expect(root.querySelector("#daySum")!.textContent).toContain("평균");
 });
 
 test("하루 보기: 0시부터 24시까지 그리고 그날의 식사만 표시한다", () => {
@@ -240,9 +241,6 @@ test("하루 보기: 0시부터 24시까지 그리고 그날의 식사만 표시
   expect(rows[1]).toContain("두유 1개, 오이");
   expect(rows[1]).toContain("식후 2시간 +42 mg/dL");
   expect(rows[1]).toContain("<b>메모</b>");
-  choose("");
-  expect(markers()).toBe(3);
-  expect(root.querySelector<HTMLElement>("#dayInfo")!.hidden).toBe(true);
 });
 
 test("하루 보기: 그날의 혈당 요약을 보여준다", () => {
@@ -256,7 +254,7 @@ test("하루 보기: 그날의 혈당 요약을 보여준다", () => {
 
 test("하루 보기: 전날과 다음날로 옮기고 양 끝에서 멈춘다", () => {
   const { select, choose, button } = openDays();
-  const days = [...select().options].map(o => o.value).slice(1);
+  const days = [...select().options].map(o => o.value);
   choose(days[1]);
   button("다음날").click();
   expect(select().value).toBe(days[0]);
@@ -267,14 +265,14 @@ test("하루 보기: 전날과 다음날로 옮기고 양 끝에서 멈춘다", 
   expect(button("전날").disabled).toBe(true);
 });
 
-test("하루 보기: 일별 요약의 날짜를 누르면 열리고, 다시 그려도 유지하며, 보기 구간을 바꾸면 닫힌다", () => {
+test("하루 보기: 일별 요약의 날짜를 누르면 열리고, 다시 그려도 유지하며, 보기 구간을 바꾸면 그 구간의 첫날로 옮긴다", () => {
   const { root, select, markers } = openDays();
   root.querySelector<HTMLButtonElement>('#dailyTbl button[data-day="2026-11-02"]')!.click();
   expect(select().value).toBe("2026-11-02");
   redrawCharts();
   expect(markers()).toBe(1);
-  root.querySelector<HTMLButtonElement>(`#viewSel button[data-key="${payload.views[1].key}"]`)!.click();
-  expect(select().value).toBe("");
+  root.querySelector<HTMLButtonElement>(`#viewSel button[data-key="${payload.views[2].key}"]`)!.click();
+  expect(select().value).toBe("2026-11-03");
   localStorage.removeItem("view");
 });
 

@@ -26,8 +26,8 @@ let D: Payload | null = null;
 let V: View | null = null;
 /** 식사, 체중, 메모, 혈압 */
 let X: DashboardExtra | null = null;
-/** 혈당 기록에서 고른 날짜(YYYY-MM-DD). null이면 보기 구간 전체를 그린다. */
-let DAY: string | null = null;
+/** 일별 혈당 추이에서 고른 날짜(YYYY-MM-DD). 처음에는 보기 구간의 첫날이다. */
+let DAY = "";
 
 const $ = (id: string) => root!.querySelector<HTMLElement>("#" + id)!;
 const css = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -98,8 +98,8 @@ ${RECORDS_HTML}
   <div class="chart" id="agp"></div>
 </div>
 
-<h2 id="traceTitle">혈당 기록</h2>
-<div class="sub">날짜를 고르면 그 하루만 크게 보여줍니다. 일별 요약의 날짜를 눌러도 됩니다.</div>
+<h2 id="traceTitle">일별 혈당 추이</h2>
+<div class="sub">고른 날짜의 혈당을 보여줍니다. 일별 요약의 날짜를 눌러도 됩니다.</div>
 <div class="card">
   <div class="daybar" id="dayBar"></div>
   <div class="legend">
@@ -109,7 +109,7 @@ ${RECORDS_HTML}
     <span><i class="ln" style="background:var(--bm);height:3px"></i>북마크한 식사</span>
   </div>
   <div class="chart" id="trace"></div>
-  <div id="dayInfo" hidden>
+  <div id="dayInfo">
     <div class="sub" id="daySum"></div>
     <ul class="daymeals" id="dayMeals"></ul>
   </div>
@@ -149,10 +149,10 @@ export function sourceText(p: Payload): string {
 /** root 안에 대시보드를 그린다. */
 export function renderDashboard(el: HTMLElement, payload: Payload, extra: DashboardExtra): void {
   root = el; D = payload; X = extra;
-  DAY = null;
   root.innerHTML = DASH_HTML;
   V = D.views[0];
   try { V = D.views.find(v => v.key === localStorage.getItem("view")) || V; } catch (e) {}
+  DAY = viewDays()[0];
   renderAll();
 }
 
@@ -176,7 +176,7 @@ function renderSelector() {
     `<button type="button" role="radio" aria-checked="${v === V}" data-key="${v.key}">${v === V ? "<b aria-hidden=\"true\">✓</b> " : ""}${v.label}</button>`).join("");
   $("viewSel").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => {
     V = d.views.find(v => v.key === b.dataset.key)!;
-    DAY = null;
+    DAY = viewDays()[0];
     try { localStorage.setItem("view", V.key); } catch (e) {}
     renderAll();
   });
@@ -251,8 +251,10 @@ function renderView() {
 /* ---------- 하루 보기 ---------- */
 type TraceRow = [string, number, number];
 const viewTrace = () => (D!.trace as TraceRow[]).filter(r => r[0] >= V!.from && r[0] <= V!.to);
+/** 보기 구간에서 측정값이 있는 날짜. 이른 날짜가 먼저다. */
+const viewDays = () => [...new Set(viewTrace().map(r => r[0].slice(0, 10)))];
 
-function setDay(day: string | null) {
+function setDay(day: string) {
   DAY = day;
   renderDay();
   renderTrace();
@@ -260,17 +262,16 @@ function setDay(day: string | null) {
 
 /** 날짜 선택 칸과 고른 날의 요약, 식사 목록 */
 function renderDay() {
-  // 측정값이 있는 날짜. 최근 날짜가 먼저다.
-  const days = [...new Set(viewTrace().map(r => r[0].slice(0, 10)))].reverse();
+  const days = viewDays().reverse(); // 최근 날짜가 먼저다.
   const label = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8)} (${"일월화수목금토"[new Date(d + "T00:00:00Z").getUTCDay()]})`;
-  const i = DAY ? days.indexOf(DAY) : -1;
+  const i = days.indexOf(DAY);
   $("dayBar").innerHTML =
-    `<button type="button" class="btn" aria-label="전날" ${i < 0 || i === days.length - 1 ? "disabled" : ""}>‹</button>` +
-    `<select id="daySel" aria-label="하루 보기 날짜"><option value="">구간 전체</option>` +
+    `<button type="button" class="btn" aria-label="전날" ${i === days.length - 1 ? "disabled" : ""}>‹</button>` +
+    `<select id="daySel" aria-label="하루 보기 날짜">` +
     days.map(d => `<option value="${d}"${d === DAY ? " selected" : ""}>${label(d)}</option>`).join("") + "</select>" +
     `<button type="button" class="btn" aria-label="다음날" ${i <= 0 ? "disabled" : ""}>›</button>`;
   const select = $("daySel") as HTMLSelectElement;
-  select.onchange = () => { setDay(select.value || null); $("daySel").focus(); };
+  select.onchange = () => { setDay(select.value); $("daySel").focus(); };
   const [prev, next] = $("dayBar").querySelectorAll<HTMLButtonElement>("button");
   const step = (to: number, name: string) => {
     setDay(days[to]);
@@ -281,8 +282,6 @@ function renderDay() {
   prev.onclick = () => step(i + 1, "전날");
   next.onclick = () => step(i - 1, "다음날");
 
-  $("dayInfo").hidden = !DAY;
-  if (!DAY) { $("dayMeals").innerHTML = ""; return; }
   const row = V!.daily.find(r => r.date === DAY);
   $("daySum").textContent = row
     ? `평균 ${row.mean} mg/dL · 목표 범위 ${row.tir}% · 최저 ${row.min} · 최고 ${row.max}`
@@ -553,22 +552,18 @@ function renderRecordCharts() {
 
 const glucoseRefs = [{ y: 180, label: "180 상한" }, { y: 70, label: "70 하한" }];
 
-/** 혈당 기록. 날짜를 골랐으면 그날 0시부터 24시까지 그린다. */
+/** 일별 혈당 추이. 고른 날짜의 0시부터 24시까지 그린다. */
 function renderTrace() {
-  const v = V!, day = DAY;
-  const T = viewTrace().filter(r => !day || r[0].startsWith(day)), tx = T.map(r => tms(r[0]));
-  const span = (tx[tx.length - 1] - tx[0]) / 86400000;
-  const d0 = day ? tms(day + "T00:00") : 0;
+  const day = DAY, d0 = tms(day + "T00:00");
+  const T = viewTrace().filter(r => r[0].startsWith(day)), tx = T.map(r => tms(r[0]));
   chart("trace", {
-    label: day ? `${day} 혈당 기록` : "혈당 기록", h: 260, xs: tx,
-    x: day
-      ? { min: d0, max: d0 + 86400000, ticks: [0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => [d0 + h * 3600000, `${String(h).padStart(2, "0")}:00`]) }
-      : { min: tx[0], max: tx[tx.length - 1], ticks: dayTicks(tx, span > 20 ? 7 : 1) },
+    label: `${day} 혈당 추이`, h: 260, xs: tx,
+    x: { min: d0, max: d0 + 86400000, ticks: [0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => [d0 + h * 3600000, `${String(h).padStart(2, "0")}:00`]) },
     y: { min: 40, max: Math.max(250, Math.ceil(Math.max(...T.map(r => r[1])) / 50) * 50) },
     lines: [{ ys: T.map(r => r[2] ? null : r[1]), color: css("--s1"), gap: 30 * 60000 },
             { ys: T.map(r => r[2] ? r[1] : null), color: css("--ink2"), gap: 30 * 60000 }],
     refs: glucoseRefs,
-    markers: day ? mealMarkers(X!.meals, day + "T00:00", day + "T23:59", X!.rises) : mealMarkers(X!.meals, v.from, v.to, X!.rises),
+    markers: mealMarkers(X!.meals, day + "T00:00", day + "T23:59", X!.rises),
     tip: i => `${T[i][0].replace("T", " ")}<br><b>${T[i][1]}</b> mg/dL${T[i][2] ? "<br>센서 교체 직후 · 통계에서 제외" : ""}`,
   });
 }
