@@ -5,7 +5,7 @@
 import { riseText, type MealRise } from "../core/insights";
 import type { Payload } from "../core/process";
 import { bmiByDay, HEIGHT_CM, mealMarkers } from "../core/overlay";
-import type { BloodPressureIn, MealIn, MealMarker, RunSpan } from "../core/types";
+import type { BloodPressureIn, MealIn, MealMarker, TimeSpan } from "../core/types";
 import { WINDOW_DAYS } from "../core/window";
 
 type View = Payload["views"][number];
@@ -15,8 +15,9 @@ export interface DashboardExtra {
   meals: MealIn[]; weightByDate: Record<string, number>; notes: Record<string, string>;
   /** 식사별 혈당 상승폭. 식사 툴팁에 쓴다. */
   rises?: MealRise[];
-  /** 달리기 구간. 일별 혈당 추이에 띠로 그린다. */
-  runs?: RunSpan[];
+  /** 달리기와 수면 구간. 일별 혈당 추이에 띠로 그린다. */
+  runs?: TimeSpan[];
+  sleeps?: TimeSpan[];
   /** 측정한 순서대로 둔다. */
   bloodPressures: BloodPressureIn[];
   /** 한국 오늘 날짜(YYYY-MM-DD) */
@@ -79,6 +80,32 @@ const DASH_HTML = `
   <div class="legend" id="segLegend"></div>
 </div>
 
+<h2 id="traceTitle">일별 혈당 추이</h2>
+<div class="sub">고른 날짜의 혈당을 보여줍니다. 일별 요약의 날짜를 눌러도 됩니다.</div>
+<div class="card">
+  <div class="daybar" id="dayBar"></div>
+  <div class="legend">
+    <span><i class="ln" style="background:var(--s1)"></i>통계에 포함</span>
+    <span><i class="ln" style="background:var(--ink2)"></i>센서 교체 직후 (통계에서 제외)</span>
+    <span><i class="ln" style="background:var(--s2)"></i>식사</span>
+    <span><i class="ln" style="background:var(--bm);height:3px"></i>북마크한 식사</span>
+    <span><i class="ln" style="background:var(--run);height:10px;opacity:.45"></i>달리기</span>
+    <span><i class="ln" style="background:var(--sleep);height:10px;opacity:.6"></i>수면</span>
+  </div>
+  <div class="chart" id="trace"></div>
+  <div id="dayInfo">
+    <div class="sub" id="daySum"></div>
+    <ul class="daymeals" id="dayMeals"></ul>
+  </div>
+</div>
+
+<h2>일별 요약</h2>
+<div class="sub">혈당과 Apple 건강 데이터를 날짜별로 합쳤습니다.</div>
+<div class="card tablewrap"><table id="dailyTbl"></table>
+  <div class="note">* 측정 개수가 하루의 70% 미만인 날입니다 (시작일, 마지막 날, 센서 교체일).</div>
+  <div class="note">† 센서 교체 직후 측정값을 뺀 날입니다. 이 날의 값은 남은 측정값으로만 계산했습니다.</div>
+</div>
+
 <h2 id="morningTitle">아침 혈당, 일 평균, 수면 시간</h2>
 <div class="sub" id="morningDesc"></div>
 <div class="card">
@@ -98,31 +125,6 @@ ${RECORDS_HTML}
     <span><i class="sw" style="background:var(--s1);opacity:.15"></i>5–95%</span>
   </div>
   <div class="chart" id="agp"></div>
-</div>
-
-<h2 id="traceTitle">일별 혈당 추이</h2>
-<div class="sub">고른 날짜의 혈당을 보여줍니다. 일별 요약의 날짜를 눌러도 됩니다.</div>
-<div class="card">
-  <div class="daybar" id="dayBar"></div>
-  <div class="legend">
-    <span><i class="ln" style="background:var(--s1)"></i>통계에 포함</span>
-    <span><i class="ln" style="background:var(--ink2)"></i>센서 교체 직후 (통계에서 제외)</span>
-    <span><i class="ln" style="background:var(--s2)"></i>식사</span>
-    <span><i class="ln" style="background:var(--bm);height:3px"></i>북마크한 식사</span>
-    <span><i class="ln" style="background:var(--run);height:10px;opacity:.45"></i>달리기</span>
-  </div>
-  <div class="chart" id="trace"></div>
-  <div id="dayInfo">
-    <div class="sub" id="daySum"></div>
-    <ul class="daymeals" id="dayMeals"></ul>
-  </div>
-</div>
-
-<h2>일별 요약</h2>
-<div class="sub">혈당과 Apple 건강 데이터를 날짜별로 합쳤습니다.</div>
-<div class="card tablewrap"><table id="dailyTbl"></table>
-  <div class="note">* 측정 개수가 하루의 70% 미만인 날입니다 (시작일, 마지막 날, 센서 교체일).</div>
-  <div class="note">† 센서 교체 직후 측정값을 뺀 날입니다. 이 날의 값은 남은 측정값으로만 계산했습니다.</div>
 </div>
 
 <h2>활동</h2>
@@ -373,7 +375,7 @@ interface ChartOpts {
   refs?: { y: number; label: string }[];
   markers?: MealMarker[];
   /** 시간 구간의 배경 띠 */
-  bands?: { from: number; to: number; label: string; color: string }[];
+  bands?: { from: number; to: number; label: string; color: string; op: number }[];
   tip: (i: number) => string;
 }
 
@@ -402,11 +404,11 @@ function chart(id: string, o: ChartOpts) {
     el("text", { x, y: H - 6, "text-anchor": "middle", fill: css("--ink2"), "font-size": 11 }, svg).textContent = lab;
   }
 
-  const bandLabels: (() => void)[] = [];
+  const bandLabels: (() => void)[] = [], labelRows: number[][] = [];
   for (const b of o.bands || []) {
     const x0 = Math.max(m.l, sx(b.from)), x1 = Math.min(m.l + pw, sx(b.to));
     if (x1 <= x0) continue;
-    el("rect", { x: x0, y: m.t, width: x1 - x0, height: ph, fill: b.color, "fill-opacity": 0.18 }, svg);
+    el("rect", { x: x0, y: m.t, width: x1 - x0, height: ph, fill: b.color, "fill-opacity": b.op }, svg);
     // 시작과 종료. 구간이 그래프 밖에서 시작하거나 끝나면 그 쪽은 그리지 않는다.
     for (const v of [b.from, b.to]) if (v >= o.x.min && v <= o.x.max) {
       el("line", { x1: sx(v), x2: sx(v), y1: m.t, y2: m.t + ph, stroke: b.color, "stroke-width": 1 }, svg);
@@ -414,7 +416,11 @@ function chart(id: string, o: ChartOpts) {
     // 이름표는 선과 겹쳐도 읽히게 나중에 그리고, 양 끝에서 잘리지 않게 안으로 민다.
     bandLabels.push(() => {
       const half = 58, x = Math.max(m.l + half, Math.min(m.l + pw - half, (x0 + x1) / 2));
-      el("text", { x, y: m.t + 11, "text-anchor": "middle", fill: css("--ink"), "font-size": 11, stroke: css("--surface"), "stroke-width": 3, "paint-order": "stroke", "pointer-events": "none" }, svg).textContent = b.label;
+      // 다른 이름표와 겹치면 다음 줄에 둔다.
+      let row = 0;
+      while (labelRows[row]?.some(other => Math.abs(other - x) < half * 2)) row++;
+      (labelRows[row] ??= []).push(x);
+      el("text", { x, y: m.t + 11 + row * 14, "text-anchor": "middle", fill: css("--ink"), "font-size": 11, stroke: css("--surface"), "stroke-width": 3, "paint-order": "stroke", "pointer-events": "none" }, svg).textContent = b.label;
     });
   }
   for (const a of o.areas || []) {
@@ -615,8 +621,10 @@ const glucoseRefs = [{ y: 180, label: "180 상한" }, { y: 70, label: "70 하한
 function renderTrace() {
   const day = DAY, d0 = tms(day + "T00:00");
   const T = dayTrace(), tx = T.map(r => tms(r[0]));
-  const runs = (X!.runs ?? []).filter(r => r.from < day + "T24:00" && r.to > day + "T00:00")
-    .map(r => ({ from: tms(r.from), to: tms(r.to), label: `달리기 ${r.from.slice(11)}–${r.to.slice(11)}`, color: css("--run") }));
+  const bandsOf = (spans: TimeSpan[] | undefined, name: string, color: string, op: number) =>
+    (spans ?? []).filter(r => r.from < day + "T24:00" && r.to > day + "T00:00")
+      .map(r => ({ from: tms(r.from), to: tms(r.to), label: `${name} ${r.from.slice(11)}–${r.to.slice(11)}`, color, op }));
+  const bands = [...bandsOf(X!.sleeps, "수면", css("--sleep"), .28), ...bandsOf(X!.runs, "달리기", css("--run"), .18)];
   chart("trace", {
     label: `${day} 혈당 추이`, h: 260, xs: tx,
     x: { min: d0, max: d0 + 86400000, ticks: [0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => [d0 + h * 3600000, `${String(h).padStart(2, "0")}:00`]) },
@@ -624,10 +632,10 @@ function renderTrace() {
     lines: [{ ys: T.map(r => r[2] ? null : r[1]), color: css("--s1"), gap: 30 * 60000 },
             { ys: T.map(r => r[2] ? r[1] : null), color: css("--ink2"), gap: 30 * 60000 }],
     refs: glucoseRefs,
-    bands: runs,
+    bands,
     markers: mealMarkers(X!.meals, day + "T00:00", day + "T23:59", X!.rises),
     tip: i => `${T[i][0].replace("T", " ")}<br><b>${T[i][1]}</b> mg/dL${T[i][2] ? "<br>센서 교체 직후 · 통계에서 제외" : ""}` +
-      runs.filter(r => tx[i] >= r.from && tx[i] <= r.to).map(r => `<br>${r.label}`).join(""),
+      bands.filter(r => tx[i] >= r.from && tx[i] <= r.to).map(r => `<br>${r.label}`).join(""),
   });
 }
 

@@ -22,8 +22,8 @@ export interface BloodPressureIn {
 export type BloodPressureValues = Pick<BloodPressureIn, "systolic" | "diastolic" | "pulse">;
 
 /** 혈당 차트에 그리는 식사 표시. t는 "YYYY-MM-DDTHH:MM"이다. (Task 6에서 만든다) */
-/** 달리기 구간. 시각은 한국 시각 "YYYY-MM-DDTHH:MM"이다. */
-export interface RunSpan { from: string; to: string }
+/** 달리기나 수면 구간. 시각은 한국 시각 "YYYY-MM-DDTHH:MM"이다. */
+export interface TimeSpan { from: string; to: string }
 
 export interface MealMarker {
   t: string; label: string; precise: boolean; bookmarked: boolean; note: string | null;

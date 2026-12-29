@@ -449,3 +449,35 @@ test("하루 보기: 교체 직후라 보기 구간이 없는 센서의 날짜�
   button("전날").click();
   expect(select().value).toBe("2026-11-02");
 });
+
+test("일별 혈당 추이: 수면 구간을 달리기와 다른 색의 띠로 표시하고, 이름표가 겹치면 줄을 나눈다", () => {
+  document.documentElement.style.setProperty("--run", "navy");
+  document.documentElement.style.setProperty("--sleep", "gold");
+  const root = mount();
+  renderDashboard(root, payload, {
+    meals: [], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [],
+    runs: [{ from: "2026-11-04T21:30", to: "2026-11-04T22:10" }],
+    sleeps: [{ from: "2026-11-03T22:22", to: "2026-11-04T05:04" }, { from: "2026-11-04T22:30", to: "2026-11-05T05:00" }],
+  });
+  expect(root.querySelectorAll('#trace rect[fill="gold"]')).toHaveLength(2);
+  expect(root.querySelectorAll('#trace rect[fill="navy"]')).toHaveLength(1);
+  const labels = [...root.querySelectorAll("#trace svg text")].filter(t => /^(수면|달리기)/.test(t.textContent!));
+  expect(labels.map(t => t.textContent).sort()).toEqual(["달리기 21:30–22:10", "수면 22:22–05:04", "수면 22:30–05:00"]);
+  const y = (name: string) => labels.find(t => t.textContent === name)!.getAttribute("y");
+  expect(y("달리기 21:30–22:10")).not.toBe(y("수면 22:30–05:00"));
+  expect(root.querySelector("#trace")!.previousElementSibling!.textContent).toContain("수면");
+
+  const svg = root.querySelector("#trace svg")!;
+  const [, , W, H] = svg.getAttribute("viewBox")!.split(" ").map(Number);
+  svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: W, height: H }) as DOMRect;
+  const hit = svg.querySelector('rect[fill="transparent"]')!;
+  hit.dispatchEvent(new MouseEvent("pointermove", { clientX: Number(hit.getAttribute("x")) + Number(hit.getAttribute("width")) * 3 / 24 }));
+  expect(root.querySelector("#trace .tip")!.textContent).toContain("수면 22:22–05:04");
+});
+
+test("섹션 순서: 일별 혈당 추이, 일별 요약, 아침 혈당 순서로 있다", () => {
+  const { root } = openDays();
+  expect([...root.querySelectorAll("h2")].map(h => h.textContent)).toEqual([
+    "혈당 요약", "일별 혈당 추이", "일별 요약", "아침 혈당, 일 평균, 수면 시간", "BMI", "혈압", "하루 혈당 패턴 (AGP)", "활동",
+  ]);
+});

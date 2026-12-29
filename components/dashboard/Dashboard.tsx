@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { mealRises } from "../../lib/core/insights";
 import { buildPayload, parseClarity, parseHealth, splitSensors, type Payload } from "../../lib/core/process";
-import { weightByDate, runSpans } from "../../lib/core/overlay";
+import { weightByDate, runSpans, sleepSpans } from "../../lib/core/overlay";
 import { labelWindow } from "../../lib/core/window";
 import { periodText, redrawCharts, renderDashboard, renderRecords, sourceText } from "../../lib/dashboard/render";
 import { loadRecords, toCsv } from "../../lib/data/export";
@@ -154,7 +154,7 @@ export default function Dashboard() {
     const extra = {
       meals: loaded.meals, rises: mealRises(loaded.meals, splitSensors(loaded.readings).flagged),
       weightByDate: weightByDate(loaded.weights), notes: loaded.notes, bloodPressures: loaded.bloodPressures, today,
-      runs: runSpans(loaded.health),
+      runs: runSpans(loaded.health), sleeps: sleepSpans(loaded.health),
     };
     if (payload) renderDashboard(rootRef.current, payload, extra);
     else renderRecords(rootRef.current, extra);

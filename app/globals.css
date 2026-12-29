@@ -9,7 +9,7 @@
   --primary:#cc785c; --primary-active:#a9583e; --primary-disabled:#e6dfd8; --on-primary:#ffffff;
   --link:#a9583e; --ring:rgba(204,120,92,.2);
   /* 차트 계열: 색각 이상에서도 구분되는지 검증한 조합이다 */
-  --s1:#008a78; --s2:#cf7a1c; --bm:#8d4bab; --bmi:#4a6fa5; --run:var(--bmi);
+  --s1:#008a78; --s2:#cf7a1c; --bm:#8d4bab; --bmi:#4a6fa5; --run:var(--bmi); --sleep:#e6bf3c;
   /* 혈당 범위: 뜻이 있는 색이다. 장식에 쓰지 않는다 */
   --vlow:#c64545; --low:#cf6f45; --in:#3f8f55; --high:#e3ab3a; --vhigh:#97690a;
   --good-ink:#2f6b3c; --bad-ink:#b03a3a;
@@ -22,7 +22,7 @@
     --page:#181715; --surface:#252320; --surface-soft:#1f1e1b; --surface-card:#2f2c28; --surface-strong:#3d3933;
     --ink:#faf9f5; --body:#dedbd3; --ink2:#a09d96; --grid:#3a3731; --axis:#57534b; --border:#3a3731;
     --primary-disabled:#3a3731; --link:#e09a80; --ring:rgba(204,120,92,.35);
-    --s1:#35a08d; --s2:#cc7f2e; --bm:#b978d6; --bmi:#7f9fd0; --vhigh:#b98420;
+    --s1:#35a08d; --s2:#cc7f2e; --bm:#b978d6; --bmi:#7f9fd0; --sleep:#d9c26a; --vhigh:#b98420;
     --good-ink:#7fcb90; --bad-ink:#f08f86;
   }
 }
@@ -31,7 +31,7 @@
   --page:#181715; --surface:#252320; --surface-soft:#1f1e1b; --surface-card:#2f2c28; --surface-strong:#3d3933;
   --ink:#faf9f5; --body:#dedbd3; --ink2:#a09d96; --grid:#3a3731; --axis:#57534b; --border:#3a3731;
   --primary-disabled:#3a3731; --link:#e09a80; --ring:rgba(204,120,92,.35);
-  --s1:#35a08d; --s2:#cc7f2e; --bm:#b978d6; --bmi:#7f9fd0; --vhigh:#b98420;
+  --s1:#35a08d; --s2:#cc7f2e; --bm:#b978d6; --bmi:#7f9fd0; --sleep:#d9c26a; --vhigh:#b98420;
   --good-ink:#7fcb90; --bad-ink:#f08f86;
 }
 *{box-sizing:border-box}

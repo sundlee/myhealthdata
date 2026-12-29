@@ -266,24 +266,32 @@ interface HealthPoint {
 interface HealthExport {
   export_date?: string;
   metrics?: { id?: string; data_points?: HealthPoint[] }[];
+  category_metrics?: { id?: string; data_points?: HealthPoint[] }[];
 }
 
-const SLEEP_ID = "HKCategoryTypeIdentifierSleepAnalysis";
+/** 내보내기 앱의 버전에 따라 이름과 들어 있는 항목(metrics, category_metrics)이 다르다. */
+const SLEEP_IDS = new Set(["HKCategoryTypeIdentifierSleepAnalysis", "Sleep Analysis"]);
 /** HKCategoryValueSleepAnalysis 중 잠든 시간이 아닌 값: 0 침대에 있음, 2 깸. */
 const NOT_ASLEEP = new Set([0, 2]);
 
+/** 구간 사이가 이보다 짧으면 이어서 잔 것으로 본다. */
+const SLEEP_GAP = 3 * HOUR;
+
 /**
  * 수면 기록을 깬 날짜별 수면 시간(분)으로 모은다.
- * 시작·끝 시각이 있으면 그 길이를 쓰고, value는 수면 단계로 본다.
+ * 시작·끝 시각이 있으면 value는 수면 단계다. 단계마다 구간이 나뉘므로 이어진 구간을 한 번의 잠으로 묶고, 그 잠이 끝난 날로 센다.
+ * 여러 기기의 기록이 겹치면 한 번만 센다.
+ * sleepStart와 sleepEnd는 그날 가장 긴 잠의 시작과 종료다. 깬 날 0시부터 센 분이고, 전날 밤에 잠들었으면 시작이 음수다.
  * 시각이 하나(timestamp)뿐이면 value를 수면 시간(분)으로 보고, 정오 이후 기록은 다음 날 아침의 수면으로 센다.
  */
-function sleepByDay(points: HealthPoint[]): [string, number][] {
+function sleepByDay(points: HealthPoint[]): Record<"sleep" | "sleepStart" | "sleepEnd", [string, number][]> {
   const perDay = new Map<string, number>();
   const add = (day: string, min: number) => { if (min > 0) perDay.set(day, (perDay.get(day) ?? 0) + min); };
+  const spans: { s: number; e: number; asleep: boolean }[] = [];
   for (const p of points) {
-    const s = Date.parse(p.start ?? p.startDate ?? ""), e = Date.parse(p.end ?? p.endDate ?? "");
+    const s = Date.parse(p.start ?? p.startDate ?? p.start_date ?? ""), e = Date.parse(p.end ?? p.endDate ?? p.end_date ?? "");
     if (Number.isFinite(s) && Number.isFinite(e)) {
-      if (!NOT_ASLEEP.has(p.value)) add(ymd(e + KST), (e - s) / 60000);
+      if (e > s) spans.push({ s, e, asleep: !NOT_ASLEEP.has(p.value) });
       continue;
     }
     const t = Date.parse(p.timestamp ?? "");
@@ -291,7 +299,33 @@ function sleepByDay(points: HealthPoint[]): [string, number][] {
     const local = t + KST;
     add(ymd(new Date(local).getUTCHours() >= 12 ? local + DAY : local), p.value);
   }
-  return [...perDay.keys()].sort().map(k => [k, perDay.get(k)!] as [string, number]);
+  spans.sort((a, b) => a.s - b.s);
+  const longest = new Map<string, { s: number; e: number }>();
+  // end: 이번 잠의 끝(깸과 침대 포함), from: 처음 잠든 때, counted: 마지막으로 잠들어 있던 때이자 이미 센 곳
+  let end = -Infinity, from = 0, counted = -Infinity, ms = 0;
+  const close = () => {
+    if (!ms) return;
+    const day = ymd(counted + KST), best = longest.get(day);
+    add(day, ms / 60000);
+    if (!best || counted - from > best.e - best.s) longest.set(day, { s: from, e: counted });
+  };
+  for (const x of spans) {
+    if (x.s - end > SLEEP_GAP) { close(); end = -Infinity; ms = 0; }
+    if (x.asleep) {
+      if (!ms) from = x.s;
+      ms += Math.max(0, x.e - Math.max(x.s, counted));
+      counted = Math.max(counted, x.e);
+    }
+    end = Math.max(end, x.e);
+  }
+  close();
+  const days = [...longest.keys()].sort();
+  const minute = (day: string, t: number) => Math.floor((t + KST - Date.parse(day)) / 60000);
+  return {
+    sleep: [...perDay.keys()].sort().map(k => [k, perDay.get(k)!]),
+    sleepStart: days.map(d => [d, minute(d, longest.get(d)!.s)]),
+    sleepEnd: days.map(d => [d, minute(d, longest.get(d)!.e)]),
+  };
 }
 
 const RUN_ID = "HKQuantityTypeIdentifierRunningSpeed";
@@ -320,11 +354,11 @@ export function parseHealth(text: string): HealthData {
   if (!Array.isArray(d.metrics)) throw new Error("HealthExport JSON 형식이 아닙니다 (metrics 없음).");
   const exportDay = d.export_date ? ymd(Date.parse(d.export_date) + KST) : null;
   const out: Record<string, [string, number][]> = {};
-  for (const m of d.metrics) {
+  for (const m of [...d.metrics, ...(d.category_metrics ?? [])]) {
     const id = m.id ?? "";
-    if (id === SLEEP_ID) {
+    if (SLEEP_IDS.has(id)) {
       const sleep = sleepByDay(m.data_points ?? []);
-      if (sleep.length) out.sleep = sleep;
+      for (const [k, list] of Object.entries(sleep)) if (list.length) out[k] = list;
       continue;
     }
     if (id === RUN_ID) {
@@ -408,8 +442,10 @@ export function buildPayload(readings: Reading[], health: HealthData | null, loa
       exercise: series(exercise, 0),
       vo2: series(h.vo2, 1),
       walkHr: series(h.walkHr, 1),
-      /** 깬 날짜별 수면 시간(분) */
-      sleep: series(h.sleep, 0),
+      /** 깬 날짜별 수면 시간(분). 내보낸 날 아침의 수면은 이미 끝났으므로 넣는다. */
+      sleep: [...(h.sleep ?? new Map<string, number>())]
+        .filter(([k]) => k >= healthFrom && (exportDay === null || k <= exportDay))
+        .map(([k, v]): [string, number] => [k, round(v)]),
     },
   };
 }

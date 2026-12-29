@@ -1,6 +1,6 @@
 import { riseText, type MealRise } from "./insights";
 import type { HealthData } from "./process";
-import type { MealIn, MealMarker, RunSpan, WeightIn } from "./types";
+import type { MealIn, MealMarker, TimeSpan, WeightIn } from "./types";
 
 export type { MealMarker };
 
@@ -53,12 +53,15 @@ export function mealMarkers(meals: MealIn[], from: string, to: string, rises: Me
     .sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
 }
 
-/** 저장한 날짜별 분(runStart, runEnd)을 달리기 구간으로 바꾼다. 내보낸 날의 달리기도 이미 끝난 것이므로 넣는다. */
-export function runSpans(health: HealthData | null): RunSpan[] {
-  const ends = new Map(health?.series.runEnd ?? []);
+/** 날짜별로 저장한 시작과 종료(그날 0시부터 센 분)를 구간으로 바꾼다. 내보낸 날의 것도 이미 끝났으므로 넣는다. */
+function spans(health: HealthData | null, start: string, end: string): TimeSpan[] {
+  const ends = new Map(health?.series[end] ?? []);
   const at = (day: string, min: number) => new Date(Date.parse(day) + min * 60_000).toISOString().slice(0, 16);
-  return (health?.series.runStart ?? []).flatMap(([day, start]) => {
-    const end = ends.get(day);
-    return end == null ? [] : [{ from: at(day, start), to: at(day, end) }];
+  return (health?.series[start] ?? []).flatMap(([day, from]) => {
+    const to = ends.get(day);
+    return to == null ? [] : [{ from: at(day, from), to: at(day, to) }];
   });
 }
+
+export const runSpans = (health: HealthData | null) => spans(health, "runStart", "runEnd");
+export const sleepSpans = (health: HealthData | null) => spans(health, "sleepStart", "sleepEnd");

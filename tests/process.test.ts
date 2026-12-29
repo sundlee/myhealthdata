@@ -76,3 +76,47 @@ test("달리기: 구간의 길이가 없거나 시각을 읽을 수 없으면 �
     { timestamp: "2026-11-02T09:00:00Z", value: 2 },
   ])).series).toEqual({});
 });
+
+/** 내보내기 앱 1.4의 형식: 수면은 category_metrics에 있고 단계마다 구간이 하나다. */
+const sleepCategoryJson = (points: [string, string, number][], exportDate = "2026-11-05T22:00:00+09:00") => JSON.stringify({
+  export_date: exportDate, metrics: [],
+  category_metrics: [{ id: "Sleep Analysis", data_points: points.map(([s, e, value]) => ({
+    start_date: new Date(s + "+09:00").toISOString(), end_date: new Date(e + "+09:00").toISOString(), timestamp: new Date(s + "+09:00").toISOString(), value,
+  })) }],
+});
+
+test("수면: category_metrics의 단계별 기록을 읽고, 자정 전에 끝난 단계도 깬 날짜로 모은다", () => {
+  const h = parseHealth(sleepCategoryJson([
+    ["2026-11-01T22:00:00", "2026-11-01T22:30:00", 3],
+    ["2026-11-01T22:30:00", "2026-11-01T23:30:00", 4],
+    ["2026-11-01T23:30:00", "2026-11-02T01:00:00", 2],
+    ["2026-11-02T01:00:00", "2026-11-02T05:00:00", 5],
+    ["2026-11-02T13:00:00", "2026-11-02T13:20:00", 1],
+  ]));
+  // 밤 330분에 그날 낮잠 20분을 더한다. 시작과 종료는 가장 긴 잠의 것이고, 깬 날 0시부터 센 분이다.
+  expect(h.series).toEqual({ sleep: [["2026-11-02", 350]], sleepStart: [["2026-11-02", -120]], sleepEnd: [["2026-11-02", 300]] });
+});
+
+test("수면: 겹치는 기록은 한 번만 센다", () => {
+  const h = parseHealth(sleepCategoryJson([
+    ["2026-11-01T23:00:00", "2026-11-02T03:00:00", 1],
+    ["2026-11-01T23:30:00", "2026-11-02T02:00:00", 3],
+    ["2026-11-02T02:30:00", "2026-11-02T04:00:00", 5],
+  ]));
+  expect(h.series.sleep).toEqual([["2026-11-02", 300]]);
+});
+
+test("수면: 내보낸 날 아침의 수면은 이미 끝났으므로 화면에 보여준다", () => {
+  const day = golden.views[0].to.slice(0, 10);
+  const h = parseHealth(sleepCategoryJson([[`${day}T00:00:00`, `${day}T06:00:00`, 3]], `${day}T22:00:00+09:00`));
+  expect(buildPayload(parseClarity(csv), h, "고정").health.sleep).toEqual([[day, 360]]);
+});
+
+test("수면: 시작과 종료는 침대에 있거나 깬 시간을 빼고 실제로 잠든 구간이다", () => {
+  const h = parseHealth(sleepCategoryJson([
+    ["2026-11-01T22:00:00", "2026-11-02T06:30:00", 0],
+    ["2026-11-01T22:40:00", "2026-11-02T05:00:00", 3],
+    ["2026-11-02T05:00:00", "2026-11-02T05:20:00", 2],
+  ]));
+  expect(h.series).toEqual({ sleep: [["2026-11-02", 380]], sleepStart: [["2026-11-02", -80]], sleepEnd: [["2026-11-02", 300]] });
+});

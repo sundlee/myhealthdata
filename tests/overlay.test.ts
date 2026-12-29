@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { bmiByDay, mealMarkers, weightByDate, runSpans } from "../lib/core/overlay";
+import { bmiByDay, mealMarkers, weightByDate, runSpans, sleepSpans } from "../lib/core/overlay";
 import type { MealIn } from "../lib/core/types";
 
 const meal = (t: string, kind: MealIn["kind"], names: string[]): MealIn => ({
@@ -58,4 +58,10 @@ test("runSpans: 날짜와 분을 시각으로 바꾸고, 시작이나 종료가 
     { from: "2026-11-02T23:30", to: "2026-11-03T00:20" },
     { from: "2026-11-03T17:29", to: "2026-11-03T18:23" },
   ]);
+});
+
+test("sleepSpans: 전날 밤에 잠든 시각은 전날로 바꾼다", () => {
+  expect(sleepSpans({ exportDay: null, series: { sleepStart: [["2026-11-02", -98]], sleepEnd: [["2026-11-02", 304]] } }))
+    .toEqual([{ from: "2026-11-01T22:22", to: "2026-11-02T05:04" }]);
+  expect(sleepSpans({ exportDay: null, series: { sleep: [["2026-11-02", 300]] } })).toEqual([]);
 });
