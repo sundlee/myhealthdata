@@ -261,6 +261,7 @@ const MEAN_METRICS: Record<string, string> = {
 interface HealthPoint {
   timestamp?: string; value: number;
   start?: string; end?: string; startDate?: string; endDate?: string;
+  start_date?: string; end_date?: string;
 }
 interface HealthExport {
   export_date?: string;
@@ -293,6 +294,26 @@ function sleepByDay(points: HealthPoint[]): [string, number][] {
   return [...perDay.keys()].sort().map(k => [k, perDay.get(k)!] as [string, number]);
 }
 
+const RUN_ID = "HKQuantityTypeIdentifierRunningSpeed";
+
+/**
+ * 달리기 속도를 측정한 구간의 시작과 종료를 날짜별로 모은다. 값은 시작한 날 0시부터 센 분이다.
+ * 내보낸 파일에는 하루에 구간이 하나다. 여러 개면 처음 시작부터 마지막 종료까지로 본다.
+ * 자정을 넘기면 종료가 1440보다 크다.
+ */
+function runsByDay(points: HealthPoint[]): { runStart: [string, number][]; runEnd: [string, number][] } {
+  const perDay = new Map<string, [number, number]>();
+  for (const p of points) {
+    const s = Date.parse(p.start_date ?? "") + KST, e = Date.parse(p.end_date ?? "") + KST;
+    if (!(e > s)) continue;
+    const day = ymd(s), d0 = Date.parse(day), cur = perDay.get(day);
+    const from = Math.floor((s - d0) / 60000), to = Math.floor((e - d0) / 60000);
+    perDay.set(day, cur ? [Math.min(cur[0], from), Math.max(cur[1], to)] : [from, to]);
+  }
+  const days = [...perDay.keys()].sort();
+  return { runStart: days.map(d => [d, perDay.get(d)![0]]), runEnd: days.map(d => [d, perDay.get(d)![1]]) };
+}
+
 /** HealthExport JSON 텍스트에서 필요한 지표만 날짜별로 모은다. */
 export function parseHealth(text: string): HealthData {
   const d = JSON.parse(text) as HealthExport;
@@ -304,6 +325,11 @@ export function parseHealth(text: string): HealthData {
     if (id === SLEEP_ID) {
       const sleep = sleepByDay(m.data_points ?? []);
       if (sleep.length) out.sleep = sleep;
+      continue;
+    }
+    if (id === RUN_ID) {
+      const runs = runsByDay(m.data_points ?? []);
+      if (runs.runStart.length) Object.assign(out, runs);
       continue;
     }
     const key = SUM_METRICS[id] ?? MEAN_METRICS[id];

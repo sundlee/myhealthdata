@@ -18,7 +18,7 @@ test("일별 혈당 추이: 북마크한 식사의 세로선은 다른 색이고
   const root = document.createElement("div");
   document.body.append(root);
   renderDashboard(root, payload, {
-    meals: [meal("보통", "2026-11-01T08:00", false), meal("특식", "2026-11-01T18:00", true)], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [],
+    meals: [meal("보통", "2026-11-01T08:00", false), meal("특식", "2026-11-01T18:00", true)], weightByDate: {}, notes: {}, today: "2026-11-01", bloodPressures: [],
   });
   const trace = root.querySelector("#trace")!;
   expect(trace.querySelectorAll('line[stroke="orange"]')).toHaveLength(1);
@@ -42,7 +42,7 @@ test("일별 혈당 추이: 식사 툴팁 맨 아래에 메모를 적고, 메모
       { ...meal("두유", "2026-11-01T08:00", false), note: "첫 줄\n<b>둘째</b>" },
       meal("오이", "2026-11-01T12:00", false),
       { ...meal("감자", "2026-11-01T18:00", false), note: "  " },
-    ], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [],
+    ], weightByDate: {}, notes: {}, today: "2026-11-01", bloodPressures: [],
   });
   const hits = root.querySelectorAll('#trace line[stroke="transparent"]');
   const tip = root.querySelector("#trace .tip")!;
@@ -188,7 +188,7 @@ test("일별 혈당 추이: 식사 툴팁에 혈당 상승폭을 적는다", () 
   const root = mount();
   const rises: MealRise[] = [{ mealId: "두유", status: "ok", rise: 42 }];
   renderDashboard(root, payload, {
-    meals: [meal("두유", "2026-11-01T08:00", false), meal("오이", "2026-11-01T18:00", false)], rises, weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [],
+    meals: [meal("두유", "2026-11-01T08:00", false), meal("오이", "2026-11-01T18:00", false)], rises, weightByDate: {}, notes: {}, today: "2026-11-01", bloodPressures: [],
   });
   const [a, b] = root.querySelectorAll('#trace line[stroke="transparent"]');
   const tip = root.querySelector("#trace .tip")!;
@@ -203,11 +203,11 @@ const dayMeals: MealIn[] = [
   { ...meal("약", "2026-11-03T09:00", false), kind: "supplement", items: [{ name: "유산균", amount: null }] },
   meal("전날", "2026-11-02T23:59", false), meal("다음날", "2026-11-04T00:00", false),
 ];
-const openDays = () => {
+const openDays = (today = "2026-11-04") => {
   localStorage.removeItem("view");
   const root = mount();
   renderDashboard(root, payload, {
-    meals: dayMeals, rises: [{ mealId: "점심", status: "ok", rise: 42 }], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [],
+    meals: dayMeals, rises: [{ mealId: "점심", status: "ok", rise: 42 }], weightByDate: {}, notes: {}, today, bloodPressures: [],
   });
   const select = () => root.querySelector<HTMLSelectElement>("#daySel")!;
   const choose = (v: string) => { select().value = v; select().dispatchEvent(new Event("change")); };
@@ -216,15 +216,15 @@ const openDays = () => {
   return { root, select, choose, button, markers };
 };
 
-test("하루 보기: 처음에는 구간의 첫날이고, 측정값이 있는 날짜를 최근 순서로 고를 수 있다", () => {
+test("하루 보기: 처음에는 오늘이고, 측정값이 있는 날짜를 최근 순서로 고를 수 있다", () => {
   const { root, select, button } = openDays();
   expect(root.querySelector("#traceTitle")!.textContent).toBe("일별 혈당 추이");
-  expect(select().value).toBe("2026-11-01");
+  expect(select().value).toBe("2026-11-04");
   const values = [...select().options].map(o => o.value);
   expect(values).toEqual([...new Set<string>(payload.trace.map((r: [string]) => r[0].slice(0, 10)))].sort().reverse());
   expect([...select().options].find(o => o.value === "2026-11-03")!.textContent).toBe("11/3 (화)");
-  expect(button("전날").disabled).toBe(true);
-  expect(button("다음날").disabled).toBe(false);
+  expect(button("전날").disabled).toBe(false);
+  expect(button("다음날").disabled).toBe(true);
   expect(root.querySelector("#daySum")!.textContent).toContain("평균");
 });
 
@@ -285,4 +285,80 @@ test("보기 구간: 한 줄을 넘겨 가려진 선택 버튼을 보이는 곳�
     const { root } = openDays();
     expect(root.querySelector("#viewSel")!.scrollLeft).toBe(400);
   } finally { rect.mockRestore(); }
+});
+
+test("일별 혈당 추이: 고른 날짜의 달리기 구간을 띠와 시각으로 표시하고 툴팁에도 적는다", () => {
+  document.documentElement.style.setProperty("--run", "navy");
+  localStorage.removeItem("view");
+  const root = mount();
+  const day = "2026-11-03", at = payload.trace.map((r: [string]) => r[0]).filter((t: string) => t.startsWith(day));
+  const from = at[0], to = at[Math.floor(at.length / 2)];
+  renderDashboard(root, payload, {
+    meals: [], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [], runs: [{ from, to }, { from: "2026-11-02T23:30", to: "2026-11-03T00:20" }],
+  });
+  const choose = (v: string) => { const s = root.querySelector<HTMLSelectElement>("#daySel")!; s.value = v; s.dispatchEvent(new Event("change")); };
+  const bands = () => root.querySelectorAll('#trace rect[fill="navy"]');
+  const labels = () => [...root.querySelectorAll("#trace svg text")].map(t => t.textContent).filter(t => t!.startsWith("달리기"));
+  choose("2026-11-01");
+  expect(bands()).toHaveLength(0);
+  // 자정을 넘긴 달리기는 두 날짜에 모두 나오고, 그래프 밖으로 나가지 않는다.
+  choose("2026-11-02");
+  expect(labels()).toEqual(["달리기 23:30–00:20"]);
+  const hit = root.querySelector('#trace rect[fill="transparent"]')!;
+  const right = (e: Element) => Number(e.getAttribute("x")) + Number(e.getAttribute("width"));
+  expect(right(bands()[0])).toBeCloseTo(right(hit));
+  choose(day);
+  expect(bands()).toHaveLength(2);
+  expect(labels()).toContain(`달리기 ${from.slice(11)}–${to.slice(11)}`);
+
+  const svg = root.querySelector("#trace svg")!;
+  const [, , W, H] = svg.getAttribute("viewBox")!.split(" ").map(Number);
+  svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: W, height: H }) as DOMRect;
+  const box = svg.querySelector('rect[fill="transparent"]')!;
+  const tipAt = (t: string) => {
+    const share = (Date.parse(t + ":00Z") - Date.parse(day + "T00:00:00Z")) / 86400000;
+    box.dispatchEvent(new MouseEvent("pointermove", { clientX: Number(box.getAttribute("x")) + Number(box.getAttribute("width")) * share }));
+    return root.querySelector("#trace .tip")!.textContent;
+  };
+  expect(tipAt(to)).toContain(`달리기 ${from.slice(11)}–${to.slice(11)}`);
+  expect(tipAt(at.at(-1)!)).not.toContain("달리기");
+  expect(root.querySelector("#trace")!.previousElementSibling!.textContent).toContain("달리기");
+});
+
+test("하루 보기: 오늘 버튼은 날짜 칸 오른쪽에 있고, 누르면 오늘로 옮긴다", () => {
+  const { root, select, choose } = openDays();
+  const today = () => [...root.querySelectorAll<HTMLButtonElement>("#dayBar button")].at(-1)!;
+  expect(today().textContent).toBe("오늘");
+  expect(select().compareDocumentPosition(today()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(today().disabled).toBe(true);
+  choose("2026-11-02");
+  expect(today().disabled).toBe(false);
+  today().click();
+  expect(select().value).toBe("2026-11-04");
+  expect(document.activeElement).toBe(select());
+});
+
+test("하루 보기: 오늘 혈당이 아직 없어도 오늘을 보여주고, 그래프에 손을 대도 오류가 없다", () => {
+  const { root, select, button } = openDays("2026-11-06");
+  expect(select().value).toBe("2026-11-06");
+  expect(root.querySelector("#daySum")!.textContent).toBe("이 날의 혈당 데이터가 아직 없습니다.");
+  const errors = vi.fn();
+  addEventListener("error", errors);
+  root.querySelector('#trace rect[fill="transparent"]')!.dispatchEvent(new MouseEvent("pointermove", { clientX: 100 }));
+  removeEventListener("error", errors);
+  expect(errors).not.toHaveBeenCalled();
+  expect(root.querySelector<HTMLElement>("#trace .tip")!.style.display).not.toBe("block");
+  button("전날").click();
+  expect(select().value).toBe("2026-11-04");
+});
+
+test("하루 보기: 지난 센서 구간에서도 오늘 버튼은 오늘의 혈당을 보여준다", () => {
+  const { root, select } = openDays();
+  root.querySelector<HTMLButtonElement>(`#viewSel button[data-key="${payload.views[1].key}"]`)!.click();
+  expect(select().value).toBe("2026-11-01");
+  [...root.querySelectorAll<HTMLButtonElement>("#dayBar button")].at(-1)!.click();
+  expect(select().value).toBe("2026-11-04");
+  expect(root.querySelector("#daySum")!.textContent).toContain("평균");
+  expect(root.querySelector("#trace path[stroke-width='2']")!.getAttribute("d")).not.toBe("");
+  localStorage.removeItem("view");
 });

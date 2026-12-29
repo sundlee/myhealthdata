@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { bmiByDay, mealMarkers, weightByDate } from "../lib/core/overlay";
+import { bmiByDay, mealMarkers, weightByDate, runSpans } from "../lib/core/overlay";
 import type { MealIn } from "../lib/core/types";
 
 const meal = (t: string, kind: MealIn["kind"], names: string[]): MealIn => ({
@@ -47,4 +47,15 @@ describe("BMI (키 190cm)", () => {
     expect(bmiByDay({ "2026-12-03": 90.25 }, "2026-12-01", "2026-12-03").map(d => d.date)).toEqual(["2026-12-03"]);
     expect(bmiByDay({}, "2026-12-01", "2026-12-03")).toEqual([]);
   });
+});
+
+test("runSpans: 날짜와 분을 시각으로 바꾸고, 시작이나 종료가 없는 날은 뺀다", () => {
+  expect(runSpans(null)).toEqual([]);
+  expect(runSpans({ exportDay: "2026-11-03", series: {
+    runStart: [["2026-11-02", 1410], ["2026-11-03", 1049], ["2026-11-04", 60]],
+    runEnd: [["2026-11-02", 1460], ["2026-11-03", 1103]],
+  } })).toEqual([
+    { from: "2026-11-02T23:30", to: "2026-11-03T00:20" },
+    { from: "2026-11-03T17:29", to: "2026-11-03T18:23" },
+  ]);
 });

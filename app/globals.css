@@ -9,7 +9,7 @@
   --primary:#cc785c; --primary-active:#a9583e; --primary-disabled:#e6dfd8; --on-primary:#ffffff;
   --link:#a9583e; --ring:rgba(204,120,92,.2);
   /* 차트 계열: 색각 이상에서도 구분되는지 검증한 조합이다 */
-  --s1:#008a78; --s2:#cf7a1c; --bm:#8d4bab; --bmi:#4a6fa5;
+  --s1:#008a78; --s2:#cf7a1c; --bm:#8d4bab; --bmi:#4a6fa5; --run:var(--bmi);
   /* 혈당 범위: 뜻이 있는 색이다. 장식에 쓰지 않는다 */
   --vlow:#c64545; --low:#cf6f45; --in:#3f8f55; --high:#e3ab3a; --vhigh:#97690a;
   --good-ink:#2f6b3c; --bad-ink:#b03a3a;
@@ -86,8 +86,9 @@ th{color:var(--ink2);font-weight:500}
 .restorelist{list-style:none;margin:12px 0 0;padding:0;max-height:240px;overflow-y:auto;font-size:13px}
 .restorelist li{padding:6px 0;border-top:1px solid var(--grid);overflow-wrap:anywhere}
 /* 하루 보기 */
-.daybar{display:grid;grid-template-columns:44px minmax(0,180px) 44px;gap:8px;margin-bottom:12px}
+.daybar{display:grid;grid-template-columns:44px minmax(0,180px) 44px auto;justify-content:start;gap:8px;margin-bottom:12px}
 .daybar .btn{padding:0;min-height:44px}
+.daybar .btn:last-child{padding:0 14px;white-space:nowrap}
 .daybar select{font:inherit;font-size:16px;min-width:0;min-height:44px;background:var(--surface);color:var(--ink);
   border:1px solid var(--border);border-radius:8px;padding:6px 10px}
 #dayInfo{margin-top:12px}

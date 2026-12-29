@@ -1,5 +1,6 @@
 import { riseText, type MealRise } from "./insights";
-import type { MealIn, MealMarker, WeightIn } from "./types";
+import type { HealthData } from "./process";
+import type { MealIn, MealMarker, RunSpan, WeightIn } from "./types";
 
 export type { MealMarker };
 
@@ -50,4 +51,14 @@ export function mealMarkers(meals: MealIn[], from: string, to: string, rises: Me
     }))
     .filter(m => m.t >= from && m.t <= to)
     .sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
+}
+
+/** 저장한 날짜별 분(runStart, runEnd)을 달리기 구간으로 바꾼다. 내보낸 날의 달리기도 이미 끝난 것이므로 넣는다. */
+export function runSpans(health: HealthData | null): RunSpan[] {
+  const ends = new Map(health?.series.runEnd ?? []);
+  const at = (day: string, min: number) => new Date(Date.parse(day) + min * 60_000).toISOString().slice(0, 16);
+  return (health?.series.runStart ?? []).flatMap(([day, start]) => {
+    const end = ends.get(day);
+    return end == null ? [] : [{ from: at(day, start), to: at(day, end) }];
+  });
 }

@@ -5,7 +5,7 @@
 import { riseText, type MealRise } from "../core/insights";
 import type { Payload } from "../core/process";
 import { bmiByDay, HEIGHT_CM, mealMarkers } from "../core/overlay";
-import type { BloodPressureIn, MealIn, MealMarker } from "../core/types";
+import type { BloodPressureIn, MealIn, MealMarker, RunSpan } from "../core/types";
 import { WINDOW_DAYS } from "../core/window";
 
 type View = Payload["views"][number];
@@ -15,6 +15,8 @@ export interface DashboardExtra {
   meals: MealIn[]; weightByDate: Record<string, number>; notes: Record<string, string>;
   /** 식사별 혈당 상승폭. 식사 툴팁에 쓴다. */
   rises?: MealRise[];
+  /** 달리기 구간. 일별 혈당 추이에 띠로 그린다. */
+  runs?: RunSpan[];
   /** 측정한 순서대로 둔다. */
   bloodPressures: BloodPressureIn[];
   /** 한국 오늘 날짜(YYYY-MM-DD) */
@@ -26,7 +28,7 @@ let D: Payload | null = null;
 let V: View | null = null;
 /** 식사, 체중, 메모, 혈압 */
 let X: DashboardExtra | null = null;
-/** 일별 혈당 추이에서 고른 날짜(YYYY-MM-DD). 처음에는 보기 구간의 첫날이다. */
+/** 일별 혈당 추이에서 고른 날짜(YYYY-MM-DD). 처음에는 오늘이다. */
 let DAY = "";
 
 const $ = (id: string) => root!.querySelector<HTMLElement>("#" + id)!;
@@ -107,6 +109,7 @@ ${RECORDS_HTML}
     <span><i class="ln" style="background:var(--ink2)"></i>센서 교체 직후 (통계에서 제외)</span>
     <span><i class="ln" style="background:var(--s2)"></i>식사</span>
     <span><i class="ln" style="background:var(--bm);height:3px"></i>북마크한 식사</span>
+    <span><i class="ln" style="background:var(--run);height:10px;opacity:.45"></i>달리기</span>
   </div>
   <div class="chart" id="trace"></div>
   <div id="dayInfo">
@@ -150,7 +153,7 @@ export function renderDashboard(el: HTMLElement, payload: Payload, extra: Dashbo
   root.innerHTML = DASH_HTML;
   V = D.views[0];
   try { V = D.views.find(v => v.key === localStorage.getItem("view")) || V; } catch (e) {}
-  DAY = viewDays()[0];
+  DAY = X.today;
   renderAll();
 }
 
@@ -251,6 +254,8 @@ type TraceRow = [string, number, number];
 const viewTrace = () => (D!.trace as TraceRow[]).filter(r => r[0] >= V!.from && r[0] <= V!.to);
 /** 보기 구간에서 측정값이 있는 날짜. 이른 날짜가 먼저다. */
 const viewDays = () => [...new Set(viewTrace().map(r => r[0].slice(0, 10)))];
+/** 고른 날의 측정값. 오늘은 보기 구간 밖이어도 보여준다. */
+const dayTrace = () => (DAY === X!.today ? D!.trace as TraceRow[] : viewTrace()).filter(r => r[0].startsWith(DAY));
 
 function setDay(day: string) {
   DAY = day;
@@ -260,17 +265,19 @@ function setDay(day: string) {
 
 /** 날짜 선택 칸과 고른 날의 요약, 식사 목록 */
 function renderDay() {
-  const days = viewDays().reverse(); // 최근 날짜가 먼저다.
+  // 최근 날짜가 먼저다. 오늘은 측정값이 없거나 보기 구간 밖이어도 고를 수 있다.
+  const today = X!.today, days = [...new Set([...viewDays(), today])].sort().reverse();
   const label = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8)} (${"일월화수목금토"[new Date(d + "T00:00:00Z").getUTCDay()]})`;
   const i = days.indexOf(DAY);
   $("dayBar").innerHTML =
     `<button type="button" class="btn" aria-label="전날" ${i === days.length - 1 ? "disabled" : ""}>‹</button>` +
     `<select id="daySel" aria-label="하루 보기 날짜">` +
     days.map(d => `<option value="${d}"${d === DAY ? " selected" : ""}>${label(d)}</option>`).join("") + "</select>" +
-    `<button type="button" class="btn" aria-label="다음날" ${i <= 0 ? "disabled" : ""}>›</button>`;
+    `<button type="button" class="btn" aria-label="다음날" ${i <= 0 ? "disabled" : ""}>›</button>` +
+    `<button type="button" class="btn" ${DAY === today ? "disabled" : ""}>오늘</button>`;
   const select = $("daySel") as HTMLSelectElement;
   select.onchange = () => { setDay(select.value); $("daySel").focus(); };
-  const [prev, next] = $("dayBar").querySelectorAll<HTMLButtonElement>("button");
+  const [prev, next, now] = $("dayBar").querySelectorAll<HTMLButtonElement>("button");
   const step = (to: number, name: string) => {
     setDay(days[to]);
     // 다시 그리면 누른 버튼이 새로 만들어진다. 키보드로 이어서 누를 수 있게 한다.
@@ -279,11 +286,12 @@ function renderDay() {
   };
   prev.onclick = () => step(i + 1, "전날");
   next.onclick = () => step(i - 1, "다음날");
+  now.onclick = () => { setDay(today); $("daySel").focus(); };
 
-  const row = V!.daily.find(r => r.date === DAY);
+  const row = (DAY === today ? D!.views[0] : V!).daily.find(r => r.date === DAY);
   $("daySum").textContent = row
     ? `평균 ${row.mean} mg/dL · 목표 범위 ${row.tir}% · 최저 ${row.min} · 최고 ${row.max}`
-    : "센서 교체 직후의 측정값만 있어 통계가 없습니다.";
+    : dayTrace().length ? "센서 교체 직후의 측정값만 있어 통계가 없습니다." : "이 날의 혈당 데이터가 아직 없습니다.";
   const rises = new Map((X!.rises ?? []).map(r => [r.mealId, riseText(r)]));
   const meals = X!.meals.map(m => ({ m, at: new Date(m.eatenAt).toISOString() }))
     .filter(x => x.at.slice(0, 10) === DAY).sort((a, b) => a.m.eatenAt - b.m.eatenAt);
@@ -330,6 +338,8 @@ interface ChartOpts {
   };
   refs?: { y: number; label: string }[];
   markers?: MealMarker[];
+  /** 시간 구간의 배경 띠 */
+  bands?: { from: number; to: number; label: string; color: string }[];
   tip: (i: number) => string;
 }
 
@@ -358,6 +368,21 @@ function chart(id: string, o: ChartOpts) {
     el("text", { x, y: H - 6, "text-anchor": "middle", fill: css("--ink2"), "font-size": 11 }, svg).textContent = lab;
   }
 
+  const bandLabels: (() => void)[] = [];
+  for (const b of o.bands || []) {
+    const x0 = Math.max(m.l, sx(b.from)), x1 = Math.min(m.l + pw, sx(b.to));
+    if (x1 <= x0) continue;
+    el("rect", { x: x0, y: m.t, width: x1 - x0, height: ph, fill: b.color, "fill-opacity": 0.18 }, svg);
+    // 시작과 종료. 구간이 그래프 밖에서 시작하거나 끝나면 그 쪽은 그리지 않는다.
+    for (const v of [b.from, b.to]) if (v >= o.x.min && v <= o.x.max) {
+      el("line", { x1: sx(v), x2: sx(v), y1: m.t, y2: m.t + ph, stroke: b.color, "stroke-width": 1 }, svg);
+    }
+    // 이름표는 선과 겹쳐도 읽히게 나중에 그리고, 양 끝에서 잘리지 않게 안으로 민다.
+    bandLabels.push(() => {
+      const half = 58, x = Math.max(m.l + half, Math.min(m.l + pw - half, (x0 + x1) / 2));
+      el("text", { x, y: m.t + 11, "text-anchor": "middle", fill: css("--ink"), "font-size": 11, stroke: css("--surface"), "stroke-width": 3, "paint-order": "stroke", "pointer-events": "none" }, svg).textContent = b.label;
+    });
+  }
   for (const a of o.areas || []) {
     let d = "";
     o.xs.forEach((x, i) => d += (i ? "L" : "M") + sx(x) + "," + sy(a.hi[i]));
@@ -406,6 +431,7 @@ function chart(id: string, o: ChartOpts) {
   const tip = document.createElement("div"); tip.className = "tip"; box.appendChild(tip);
   const hit = el("rect", { x: m.l, y: m.t, width: pw, height: ph, fill: "transparent" }, svg);
   const move = (ev: PointerEvent) => {
+    if (!o.xs.length) return;
     const rect = svg.getBoundingClientRect();
     const px = (ev.clientX - rect.left) * (W / rect.width);
     const xv = o.x.min + (px - m.l) / pw * (o.x.max - o.x.min);
@@ -448,6 +474,7 @@ function chart(id: string, o: ChartOpts) {
     target.addEventListener("pointerdown", show);
     target.addEventListener("pointerleave", () => { tip.style.display = "none"; });
   }
+  for (const draw of bandLabels) draw();
 }
 
 /** 분을 "7시간 12분"처럼 쓴다. */
@@ -553,7 +580,9 @@ const glucoseRefs = [{ y: 180, label: "180 상한" }, { y: 70, label: "70 하한
 /** 일별 혈당 추이. 고른 날짜의 0시부터 24시까지 그린다. */
 function renderTrace() {
   const day = DAY, d0 = tms(day + "T00:00");
-  const T = viewTrace().filter(r => r[0].startsWith(day)), tx = T.map(r => tms(r[0]));
+  const T = dayTrace(), tx = T.map(r => tms(r[0]));
+  const runs = (X!.runs ?? []).filter(r => r.from < day + "T24:00" && r.to > day + "T00:00")
+    .map(r => ({ from: tms(r.from), to: tms(r.to), label: `달리기 ${r.from.slice(11)}–${r.to.slice(11)}`, color: css("--run") }));
   chart("trace", {
     label: `${day} 혈당 추이`, h: 260, xs: tx,
     x: { min: d0, max: d0 + 86400000, ticks: [0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => [d0 + h * 3600000, `${String(h).padStart(2, "0")}:00`]) },
@@ -561,8 +590,10 @@ function renderTrace() {
     lines: [{ ys: T.map(r => r[2] ? null : r[1]), color: css("--s1"), gap: 30 * 60000 },
             { ys: T.map(r => r[2] ? r[1] : null), color: css("--ink2"), gap: 30 * 60000 }],
     refs: glucoseRefs,
+    bands: runs,
     markers: mealMarkers(X!.meals, day + "T00:00", day + "T23:59", X!.rises),
-    tip: i => `${T[i][0].replace("T", " ")}<br><b>${T[i][1]}</b> mg/dL${T[i][2] ? "<br>센서 교체 직후 · 통계에서 제외" : ""}`,
+    tip: i => `${T[i][0].replace("T", " ")}<br><b>${T[i][1]}</b> mg/dL${T[i][2] ? "<br>센서 교체 직후 · 통계에서 제외" : ""}` +
+      runs.filter(r => tx[i] >= r.from && tx[i] <= r.to).map(r => `<br>${r.label}`).join(""),
   });
 }
 
