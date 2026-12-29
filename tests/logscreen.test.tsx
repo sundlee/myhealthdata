@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, test, vi } from "vitest";
 import LogScreen from "../components/log/LogScreen";
 import { invalidateWindow } from "../lib/data/window-cache";
-import { listDay, loadDayRises, loadDayTags, saveDayTags } from "../lib/data/log";
+import { latestBloodPressure, listDay, loadDayRises, loadDayTags, saveBloodPressure, saveDayTags } from "../lib/data/log";
 
 vi.mock("../lib/supabase/client", () => ({ createBrowserSupabase: () => ({}) }));
 vi.mock("../lib/supabase/auth-guard", () => ({
@@ -17,10 +17,12 @@ vi.mock("../lib/data/log", async (original) => ({
   loadDayRises: vi.fn().mockResolvedValue({}),
   loadItemHistory: vi.fn().mockResolvedValue({ names: [], recent: [] }),
   latestWeight: vi.fn().mockResolvedValue(null),
+  latestBloodPressure: vi.fn().mockResolvedValue(null),
   loadDayTags: vi.fn().mockResolvedValue([]),
   saveDayTags: vi.fn().mockResolvedValue(undefined),
   deleteMeal: vi.fn().mockResolvedValue(undefined),
   saveWeight: vi.fn().mockResolvedValue("w1"),
+  saveBloodPressure: vi.fn().mockResolvedValue("b1"),
 }));
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -184,4 +186,17 @@ test("기록을 저장하거나 삭제하면 대시보드가 다시 읽도록 �
   fireEvent.change(screen.getByLabelText("체중 (kg)"), { target: { value: "70" } });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "저장" })); });
   expect(invalidateWindow).toHaveBeenCalledTimes(2);
+});
+
+test("혈압 탭: 최근 혈압을 채우고, 저장하면 새 최근 혈압으로 다시 채운다", async () => {
+  vi.mocked(latestBloodPressure)
+    .mockResolvedValueOnce({ systolic: 128, diastolic: 82, pulse: 66 })
+    .mockResolvedValueOnce({ systolic: 129, diastolic: 82, pulse: 66 });
+  await open();
+  await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "혈압" })); });
+  expect(screen.getByLabelText("수축기 혈압 (mmHg)")).toHaveValue("128");
+  fireEvent.click(screen.getByRole("button", { name: "수축기 혈압 1 늘리기" }));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "저장" })); });
+  expect(vi.mocked(saveBloodPressure).mock.calls[0][1]).toMatchObject({ systolic: 129, diastolic: 82, pulse: 66 });
+  expect(screen.getByLabelText("수축기 혈압 (mmHg)")).toHaveValue("129");
 });

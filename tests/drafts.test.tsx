@@ -15,7 +15,7 @@ vi.mock("../lib/data/log", async (original) => ({
   ...(await original<typeof import("../lib/data/log")>()),
   listDay: vi.fn().mockResolvedValue([]), loadDayRises: vi.fn().mockResolvedValue({}),
   loadItemHistory: vi.fn().mockResolvedValue({ names: [], recent: [] }),
-  latestWeight: vi.fn().mockResolvedValue(72.4), loadDayTags: vi.fn().mockResolvedValue([]),
+  latestWeight: vi.fn().mockResolvedValue(72.4), latestBloodPressure: vi.fn().mockResolvedValue(null), loadDayTags: vi.fn().mockResolvedValue([]),
 }));
 
 const DAY = "2026-12-13";
@@ -175,4 +175,16 @@ test("수정: 바꾼 종류도 임시 저장한다", async () => {
   cleanup();
   mealForm({ initial: edited });
   expect(screen.getByRole("radio", { name: "약·영양제" })).toBeChecked();
+});
+
+test("혈압: 미리 채운 값은 임시 저장하지 않고, 고친 값만 돌아온다", () => {
+  const form = (systolic: number) =>
+    render(<BloodPressureForm save={vi.fn()} day={DAY} last={{ systolic, diastolic: 82, pulse: 66 }} />);
+  form(128);
+  expect(listDrafts()).toEqual([]);
+  type("이완기 혈압 (mmHg)", "79");
+  cleanup();
+  form(131);
+  expect(screen.getByLabelText("수축기 혈압 (mmHg)")).toHaveValue("131");
+  expect(screen.getByLabelText("이완기 혈압 (mmHg)")).toHaveValue("79");
 });

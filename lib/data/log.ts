@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mealRises, normalizeName, WINDOW_MIN, BASELINE_MIN, type MealRise } from "../core/insights";
 import { splitSensors } from "../core/process";
-import type { BloodPressureIn, WeightIn } from "../core/types";
+import type { BloodPressureIn, BloodPressureValues, WeightIn } from "../core/types";
 import { fromTimestamptz, rowToReading, toTimestamptz } from "../db/convert";
 import type { BloodPressureRow, CgmRow, MealRow } from "../db/types";
 
@@ -134,6 +134,15 @@ export async function latestWeight(sb: SupabaseClient): Promise<number | null> {
     .order("measured_time", { ascending: false, nullsFirst: false })
     .range(0, 0)) ?? []) as { kg: number | string }[];
   return rows.length > 0 ? Number(rows[0].kg) : null;
+}
+
+/** 가장 최근에 측정한 혈압과 맥박. 기록이 없으면 null. */
+export async function latestBloodPressure(sb: SupabaseClient): Promise<BloodPressureValues | null> {
+  const rows = (check(await sb.from("blood_pressures").select("systolic, diastolic, pulse, measured_on, measured_time")
+    .order("measured_on", { ascending: false })
+    .order("measured_time", { ascending: false, nullsFirst: false })
+    .range(0, 0)) ?? []) as BloodPressureValues[];
+  return rows[0] ?? null;
 }
 
 function hhmm(naive: number): string {

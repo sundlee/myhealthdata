@@ -81,3 +81,66 @@ test("저장에 실패하면 오류를 보이고 입력을 남긴다", async () 
   expect(await screen.findByRole("alert")).toHaveTextContent("저장하지 못했습니다");
   expect(screen.getByLabelText(SYS)).toHaveValue("120");
 });
+
+const last = { systolic: 128, diastolic: 82, pulse: 66 };
+const values = () => [SYS, DIA, PULSE].map((l) => (screen.getByLabelText(l) as HTMLInputElement).value);
+const button = (name: string) => screen.getByRole("button", { name });
+
+test("새 기록: 최근 혈압과 맥박으로 채우고, 메모는 비워 둔다", async () => {
+  const save = vi.fn().mockResolvedValue("b1");
+  render(<BloodPressureForm save={save} last={last} />);
+  expect(values()).toEqual(["128", "82", "66"]);
+  expect(screen.getByLabelText("메모")).toHaveValue("");
+  fireEvent.click(saveButton());
+  await vi.waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls[0][0]).toMatchObject(last);
+});
+
+test("최근 기록에 맥박이 없으면 맥박 칸은 비운다", () => {
+  render(<BloodPressureForm save={vi.fn()} last={{ ...last, pulse: null }} />);
+  expect(values()).toEqual(["128", "82", ""]);
+});
+
+test("최근 혈압이 늦게 도착하면 고치지 않은 칸만 채운다", () => {
+  const { rerender } = render(<BloodPressureForm save={vi.fn()} last={null} />);
+  expect(values()).toEqual(["", "", ""]);
+  fill(SYS, "140");
+  rerender(<BloodPressureForm save={vi.fn()} last={last} />);
+  expect(values()).toEqual(["140", "82", "66"]);
+});
+
+test("미리 채운 맥박을 지우면 맥박 없이 저장한다", async () => {
+  const save = vi.fn().mockResolvedValue("b1");
+  render(<BloodPressureForm save={save} last={last} />);
+  fill(PULSE, "");
+  fireEvent.click(saveButton());
+  await vi.waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls[0][0].pulse).toBeNull();
+});
+
+test("수정: 최근 혈압이 아니라 기존 기록 값을 쓴다", () => {
+  render(<BloodPressureForm save={vi.fn()} last={last}
+    initial={{ id: "b1", bloodPressure: { date: "2026-12-13", time: "07:10", systolic: 130, diastolic: 85, pulse: null } }} />);
+  expect(values()).toEqual(["130", "85", ""]);
+});
+
+test("−+ 버튼은 그 칸의 값만 1씩 바꾼다", () => {
+  render(<BloodPressureForm save={vi.fn()} last={last} />);
+  fireEvent.click(button("수축기 혈압 1 늘리기"));
+  fireEvent.click(button("수축기 혈압 1 늘리기"));
+  fireEvent.click(button("이완기 혈압 1 줄이기"));
+  fireEvent.click(button("맥박 1 늘리기"));
+  expect(values()).toEqual(["130", "81", "67"]);
+});
+
+test.each([
+  [SYS, "수축기 혈압", "50", "300"], [DIA, "이완기 혈압", "20", "200"], [PULSE, "맥박", "20", "250"],
+])("−+ 버튼은 값이 없거나 범위를 벗어나게 되면 비활성: %s", (label, name, min, max) => {
+  render(<BloodPressureForm save={vi.fn()} />);
+  const down = button(`${name} 1 줄이기`), up = button(`${name} 1 늘리기`);
+  expect(down).toBeDisabled(); expect(up).toBeDisabled();
+  fill(label, min);
+  expect(down).toBeDisabled(); expect(up).toBeEnabled();
+  fill(label, max);
+  expect(down).toBeEnabled(); expect(up).toBeDisabled();
+});

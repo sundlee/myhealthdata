@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "vitest";
-import { deleteBloodPressure, deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadDayRises, loadDayTags, loadItemHistory, saveBloodPressure, saveDayTags, saveMeal, saveWeight, suggestNames } from "../lib/data/log";
+import { deleteBloodPressure, deleteMeal, deleteWeight, frequentItems, latestBloodPressure, latestWeight, listDay, loadDayRises, loadDayTags, loadItemHistory, saveBloodPressure, saveDayTags, saveMeal, saveWeight, suggestNames } from "../lib/data/log";
 import { toTimestamptz } from "../lib/db/convert";
 
 type Row = Record<string, any>;
@@ -21,7 +21,7 @@ function fakeSb(): any {
       const rec: Filt[] = [];
       let mode: "select" | "insert" | "update" | "delete" = "select";
       let payload: any;
-      let sorts: { col: string; asc: boolean }[] = [];
+      let sorts: { col: string; asc: boolean; nullsFirst: boolean }[] = [];
       let lim: [number, number] | null = null;
       let single = false;
       const q: any = {
@@ -35,8 +35,11 @@ function fakeSb(): any {
         in: (c: string, v: any[]) => { rec.push(["in", c, v]); filters.push(r => v.includes(r[c])); return q; },
         gte: (c: string, v: any) => { rec.push(["gte", c, v]); filters.push(r => r[c] >= v); return q; },
         lt: (c: string, v: any) => { rec.push(["lt", c, v]); filters.push(r => r[c] < v); return q; },
-        order: (col: string, o?: { ascending?: boolean; referencedTable?: string }) => {
-          if (!o?.referencedTable) sorts.push({ col, asc: o?.ascending !== false });
+        order: (col: string, o?: { ascending?: boolean; nullsFirst?: boolean; referencedTable?: string }) => {
+          if (!o?.referencedTable) {
+            const asc = o?.ascending !== false;
+            sorts.push({ col, asc, nullsFirst: o?.nullsFirst ?? !asc }); // Postgres 기본값
+          }
           return q;
         },
         range: (a: number, b: number) => { ranges.push({ table, from: a, to: b }); lim = [a, b]; return q; },
@@ -62,8 +65,11 @@ function fakeSb(): any {
             data = null;
           } else {
             let rows = (db[table] ?? []).filter(r => filters.every(f => f(r)));
-            for (const { col, asc } of sorts.slice().reverse()) {
-              rows = rows.slice().sort((x, y) => (x[col] < y[col] ? -1 : x[col] > y[col] ? 1 : 0) * (asc ? 1 : -1));
+            for (const { col, asc, nullsFirst } of sorts.slice().reverse()) {
+              rows = rows.slice().sort((x, y) =>
+                x[col] == null || y[col] == null
+                  ? (Number(y[col] == null) - Number(x[col] == null)) * (nullsFirst ? 1 : -1)
+                  : (x[col] < y[col] ? -1 : x[col] > y[col] ? 1 : 0) * (asc ? 1 : -1));
             }
             if (lim) rows = rows.slice(lim[0], lim[1] + 1);
             data = rows.slice(0, 1000);
@@ -366,4 +372,14 @@ test("하루 상승폭: 식후에 마신 차는 겹침으로 보지 않는다", 
   cgm("2026-12-13T10:00", "2026-12-13T16:00", "2026-12-13T12:30");
   db.meals.push(row("a", "2026-12-13T12:00", { meal_items: [{ name: "피자" }] }), row("tea", "2026-12-13T13:00", { meal_items: [{ name: "녹차" }] }));
   expect((await loadDayRises(fakeSb(), "2026-12-13")).a).toEqual({ mealId: "a", status: "ok", rise: 70 });
+});
+
+test("최근 혈압: 측정일과 시각이 가장 늦은 기록. 없으면 null", async () => {
+  expect(await latestBloodPressure(fakeSb())).toBeNull();
+  db.blood_pressures = [
+    { id: "a", measured_on: "2026-12-12", measured_time: null, systolic: 110, diastolic: 70, pulse: 60 },
+    { id: "b", measured_on: "2026-12-12", measured_time: "21:00:00", systolic: 128, diastolic: 82, pulse: null },
+    { id: "c", measured_on: "2026-12-11", measured_time: "22:00:00", systolic: 140, diastolic: 90, pulse: 70 },
+  ];
+  expect(await latestBloodPressure(fakeSb())).toMatchObject({ systolic: 128, diastolic: 82, pulse: null });
 });

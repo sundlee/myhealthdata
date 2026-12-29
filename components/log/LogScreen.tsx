@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MealRise } from "../../lib/core/insights";
+import type { BloodPressureValues } from "../../lib/core/types";
 import { KST_MS, kstDate } from "../../lib/db/convert";
 import {
-  deleteBloodPressure, deleteMeal, deleteWeight, frequentItems, latestWeight, listDay, loadDayRises, loadDayTags, loadItemHistory,
+  deleteBloodPressure, deleteMeal, deleteWeight, frequentItems, latestBloodPressure, latestWeight, listDay, loadDayRises, loadDayTags,
+  loadItemHistory,
   saveBloodPressure, saveDayTags, saveMeal, saveWeight,
   LOG_START, LOG_START_MSG, type DayEntry,
 } from "../../lib/data/log";
@@ -47,6 +49,7 @@ export default function LogScreen() {
     names: [], frequent: { meal: [], supplement: [] },
   });
   const [lastKg, setLastKg] = useState<number | null>(null);
+  const [lastBp, setLastBp] = useState<BloodPressureValues | null>(null);
   const [weightSaves, setWeightSaves] = useState(0);
   const [editing, setEditing] = useState<DayEntry | null>(null);
   /** 지금 폼이 아닌 곳에 남아 있는 임시 저장 */
@@ -123,10 +126,19 @@ export default function LogScreen() {
       if (!isSignedOutError(e)) setLoadError(errText(e));
     }
   }, [sb]);
+  const loadLastBp = useCallback(async () => {
+    try {
+      setLastBp(await withAuth(sb, () => latestBloodPressure(sb)));
+    } catch (e) {
+      if (!isSignedOutError(e)) setLoadError(errText(e));
+    }
+  }, [sb]);
   useEffect(() => { void loadDay(); }, [loadDay]);
   useEffect(() => { void loadLastKg(); }, [loadLastKg]);
+  useEffect(() => { void loadLastBp(); }, [loadLastBp]);
   useEffect(() => { void loadHistory(); }, [loadHistory]);
-  const reload = useCallback(() => Promise.all([loadDay(), loadHistory(), loadLastKg()]), [loadDay, loadHistory, loadLastKg]);
+  const reload = useCallback(() => Promise.all([loadDay(), loadHistory(), loadLastKg(), loadLastBp()]),
+    [loadDay, loadHistory, loadLastKg, loadLastBp]);
 
   // 새 체중을 저장하면 폼을 새로 만들어 최근 체중으로 다시 채운다.
   const weightDone = () => { setWeightSaves((n) => n + 1); done(); };
@@ -211,7 +223,7 @@ export default function LogScreen() {
           initial={edit?.weight ? { id: edit.id, weight: edit.weight } : undefined}
           onSaved={edit ? done : weightDone} onDelete={async (id) => { await withAuth(sb, () => deleteWeight(sb, id)); removed(); }} />
       ) : tab === "bloodPressure" ? (
-        <BloodPressureForm key={edit?.id ?? `new-${date}`} save={saveB} day={date} nowTick={nowTick}
+        <BloodPressureForm key={edit?.id ?? `new-${date}`} save={saveB} day={date} nowTick={nowTick} last={lastBp}
           initial={edit?.bloodPressure ? { id: edit.id, bloodPressure: edit.bloodPressure } : undefined}
           onSaved={done} onDelete={async (id) => { await withAuth(sb, () => deleteBloodPressure(sb, id)); removed(); }} />
       ) : (

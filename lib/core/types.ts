@@ -18,6 +18,8 @@ export interface WeightIn { date: string; time: string | null; kg: number; note?
 export interface BloodPressureIn {
   date: string; time: string | null; systolic: number; diastolic: number; pulse: number | null; note?: string | null;
 }
+/** 측정값만. 새 기록 폼을 미리 채울 때 쓴다. */
+export type BloodPressureValues = Pick<BloodPressureIn, "systolic" | "diastolic" | "pulse">;
 
 /** 혈당 차트에 그리는 식사 표시. t는 "YYYY-MM-DDTHH:MM"이다. (Task 6에서 만든다) */
 export interface MealMarker {
