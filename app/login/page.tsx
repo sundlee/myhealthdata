@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { SITE_NAME } from "../../lib/seo";
 import { goHome } from "../../lib/supabase/auth-guard";
 import { createBrowserSupabase } from "../../lib/supabase/client";
 
@@ -65,38 +66,41 @@ export default function LoginPage() {
   }
 
   return (
-    <main style={{ maxWidth: 360, margin: "20vh auto", padding: 16 }}>
-      <form onSubmit={submit}>
-        <input
-          type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
-          placeholder="이메일" style={{ width: "100%", height: 44, marginBottom: 12 }}
-        />
-        <button type="submit" disabled={sending} style={{ width: "100%", height: 44 }}>
-          {sending ? "보내는 중…" : "로그인 코드 받기"}
-        </button>
-      </form>
-      {sentTo && (
-        <form onSubmit={verify} style={{ marginTop: 24 }}>
+    <main className="logscreen login">
+      <div className="card">
+        <h1>{SITE_NAME}</h1>
+        <form onSubmit={submit}>
           <input
-            type="text" inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6,10}"
-            title="메일로 받은 숫자 코드" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-            placeholder="숫자 코드" aria-label="숫자 코드" style={{ width: "100%", height: 44, marginBottom: 12 }}
+            type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
+            placeholder="이메일"
           />
-          <button type="submit" disabled={verifying} style={{ width: "100%", height: 44 }}>로그인</button>
+          <button type="submit" className="btn primary" disabled={sending}>
+            {sending ? "보내는 중…" : "로그인 코드 받기"}
+          </button>
         </form>
-      )}
-      {status === "sent" && <p>메일로 로그인 코드를 보냈습니다. 메일의 숫자 코드를 입력하세요.</p>}
-      {status === "limited" && <p>잠시 후 다시 시도하세요.</p>}
-      {status === "error" && <p>로그인 코드를 보내지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.</p>}
-      {status === "badCode" && <p>코드가 틀렸거나 만료되었습니다. 가장 최근 메일의 코드를 입력하세요.</p>}
-      {status === "verifyError" && <p>코드를 확인하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.</p>}
-      {failed && status === "idle" && (
-        <p>
-          {failed === "used"
-            ? "이미 사용된 링크이거나 만료된 링크입니다. 로그인 코드를 요청하세요."
-            : "로그인 링크가 만료되었거나 다른 브라우저에서 열렸습니다. 로그인 코드를 요청하세요."}
-        </p>
-      )}
+        {sentTo && (
+          <form onSubmit={verify}>
+            <input
+              type="text" inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6,10}"
+              title="메일로 받은 숫자 코드" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              placeholder="숫자 코드" aria-label="숫자 코드"
+            />
+            <button type="submit" className="btn primary" disabled={verifying}>로그인</button>
+          </form>
+        )}
+        {status === "sent" && <p>메일로 로그인 코드를 보냈습니다. 메일의 숫자 코드를 입력하세요.</p>}
+        {status === "limited" && <p>잠시 후 다시 시도하세요.</p>}
+        {status === "error" && <p>로그인 코드를 보내지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.</p>}
+        {status === "badCode" && <p>코드가 틀렸거나 만료되었습니다. 가장 최근 메일의 코드를 입력하세요.</p>}
+        {status === "verifyError" && <p>코드를 확인하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.</p>}
+        {failed && status === "idle" && (
+          <p>
+            {failed === "used"
+              ? "이미 사용된 링크이거나 만료된 링크입니다. 로그인 코드를 요청하세요."
+              : "로그인 링크가 만료되었거나 다른 브라우저에서 열렸습니다. 로그인 코드를 요청하세요."}
+          </p>
+        )}
+      </div>
     </main>
   );
 }

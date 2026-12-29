@@ -4,6 +4,8 @@
 Next.js(App Router, TypeScript)와 Supabase로 만든다.
 혈당과 식사의 연관성을 식후 2시간 혈당 상승폭으로 보여준다.
 
+화면의 색, 글꼴, 컴포넌트 규칙은 `DESIGN.md`에 있다.
+
 ## 화면
 
 | 주소 | 화면 | 내용 |
