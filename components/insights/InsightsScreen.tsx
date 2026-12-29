@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { EXCLUDE_LABELS, formatRise, mealRises, periodOptions, rankFoods, type ExcludeReason, type FoodRank } from "../../lib/core/insights";
 import { dayTagStats, mealTagStats, type DayTagStat } from "../../lib/core/tagstats";
 import { buildPayload, splitSensors } from "../../lib/core/process";
-import { loadExcludedFoods } from "../../lib/data/excluded-foods";
+import { loadExcludedFoods, type FoodList } from "../../lib/data/excluded-foods";
 import type { Loaded } from "../../lib/data/load";
 import { sharedWindow } from "../../lib/data/window-cache";
 import { KST_MS } from "../../lib/db/convert";
@@ -35,6 +35,20 @@ function RankList({ foods }: { foods: FoodRank[] }) {
   );
 }
 
+/** 음식 순위 카드. exempt는 이 목록에서 뺄 음식이고, null이면 불러오지 못한 상태다. */
+function FoodCard({ title, foods, exempt }: { title: string; foods: FoodRank[]; exempt: string[] | null }) {
+  const shown = foods.filter((f) => !exempt?.includes(f.name));
+  const hidden = foods.length - shown.length;
+  return (
+    <div className="card rankcard">
+      <h2>{title}</h2>
+      {shown.length ? <RankList foods={shown} /> : <div className="sub">없음</div>}
+      {hidden > 0 && <div className="sub">예외 음식 {hidden}개를 뺐습니다. <Link href="/settings">설정</Link></div>}
+      {!exempt && <div role="alert" className="lf-err">예외 음식 목록을 불러오지 못했습니다. 모든 음식을 보여줍니다.</div>}
+    </div>
+  );
+}
+
 function DayTagList({ tags }: { tags: DayTagStat[] }) {
   return (
     <ul className="rank daytagrank">
@@ -55,16 +69,17 @@ function DayTagList({ tags }: { tags: DayTagStat[] }) {
 export default function InsightsScreen() {
   const sb = useMemo(() => createBrowserSupabase(), []);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  // null이면 불러오지 못한 상태다.
-  const [exempt, setExempt] = useState<string[] | null>([]);
+  const [exempt, setExempt] = useState<Record<FoodList, string[] | null>>({ high: [], low: [] });
   const [error, setError] = useState<string | null>(null);
   const [key, setKey] = useState("all");
 
   useEffect(() => {
     // 예외 음식을 못 읽어도 순위는 보여준다. 목록이 바뀌어 보이지 않도록 함께 기다린다.
-    const foods = withAuth(sb, () => loadExcludedFoods(sb)).catch((e) => { if (!isSignedOutError(e)) console.error(e); return null; });
+    const exemptOf = (list: FoodList) =>
+      withAuth(sb, () => loadExcludedFoods(sb, list)).catch((e) => { if (!isSignedOutError(e)) console.error(e); return null; });
+    const foods = Promise.all([exemptOf("high"), exemptOf("low")]);
     withAuth(sb, () => sharedWindow(sb, Date.now() + KST_MS))
-      .then(async (w) => { setExempt(await foods); setLoaded(w.loaded); }, (e) => { if (!isSignedOutError(e)) setError(errText(e)); });
+      .then(async (w) => { const [high, low] = await foods; setExempt({ high, low }); setLoaded(w.loaded); }, (e) => { if (!isSignedOutError(e)) setError(errText(e)); });
   }, [sb]);
 
   // 대시보드와 같은 일별 통계를 쓴다.
@@ -92,8 +107,6 @@ export default function InsightsScreen() {
   const excludedTotal = REASONS.reduce((s, [k]) => s + rank.excluded[k], 0);
   const parts = REASONS.filter(([k]) => rank.excluded[k] > 0).map(([k, l]) => `${l} ${rank.excluded[k]}`);
   const pendingText = rank.pending > 0 ? ` · 혈당 데이터 대기 중 ${rank.pending}회` : "";
-  const high = rank.high.filter((f) => !exempt?.includes(f.name));
-  const hidden = rank.high.length - high.length;
   const empty = rank.high.length === 0 && rank.low.length === 0;
 
   return (
@@ -109,16 +122,8 @@ export default function InsightsScreen() {
         <div className="card"><div className="sub">아직 계산할 수 있는 식사가 없습니다.</div></div>
       ) : (
         <>
-          <div className="card rankcard">
-            <h2>혈당을 많이 올린 음식</h2>
-            {high.length ? <RankList foods={high} /> : <div className="sub">없음</div>}
-            {hidden > 0 && <div className="sub">예외 음식 {hidden}개를 뺐습니다. <Link href="/settings">설정</Link></div>}
-            {!exempt && <div role="alert" className="lf-err">예외 음식 목록을 불러오지 못했습니다. 모든 음식을 보여줍니다.</div>}
-          </div>
-          <div className="card rankcard">
-            <h2>혈당을 거의 올리지 않은 음식</h2>
-            {rank.low.length ? <RankList foods={rank.low} /> : <div className="sub">없음</div>}
-          </div>
+          <FoodCard title="혈당을 많이 올린 음식" foods={rank.high} exempt={exempt.high} />
+          <FoodCard title="혈당을 거의 올리지 않은 음식" foods={rank.low} exempt={exempt.low} />
           <div className="note">상승폭은 함께 먹은 음식을 모두 더한 식사 전체의 값입니다. 1회만 먹은 음식은 목록 뒤에 흐리게 표시합니다.</div>
         </>
       )}

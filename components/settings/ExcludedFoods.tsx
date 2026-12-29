@@ -1,18 +1,21 @@
 "use client";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { normalizeName } from "../../lib/core/insights";
-import { addExcludedFood, loadExcludedFoods, removeExcludedFood } from "../../lib/data/excluded-foods";
-import { loadItemNames, suggestNames } from "../../lib/data/log";
+import { addExcludedFood, loadExcludedFoods, removeExcludedFood, type FoodList } from "../../lib/data/excluded-foods";
+import { suggestNames } from "../../lib/data/log";
 import { isSignedOutError, withAuth } from "../../lib/supabase/auth-guard";
 
 const sorted = (foods: string[]) => [...foods].sort((a, b) => a.localeCompare(b, "ko"));
 
-/** 예외 음식 목록. 저장 버튼 없이 바꾸는 즉시 저장한다. */
-export default function ExcludedFoods({ sb }: { sb: SupabaseClient }) {
+/** 연관성 화면의 카드 제목 */
+const TITLES: Record<FoodList, string> = { high: "혈당을 많이 올린 음식", low: "혈당을 거의 올리지 않은 음식" };
+
+/** 예외 음식 목록. 저장 버튼 없이 바꾸는 즉시 저장한다. names는 추천할 음식 이름이다. */
+export default function ExcludedFoods({ sb, list, names }: { sb: SupabaseClient; list: FoodList; names: string[] }) {
+  const titleId = useId();
   const [foods, setFoods] = useState<string[] | null>(null);
-  const [names, setNames] = useState<string[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -20,17 +23,12 @@ export default function ExcludedFoods({ sb }: { sb: SupabaseClient }) {
 
   useEffect(() => {
     let live = true;
-    withAuth(sb, () => loadExcludedFoods(sb)).then(
+    withAuth(sb, () => loadExcludedFoods(sb, list)).then(
       (f) => { if (live) setFoods(sorted(f)); },
       (e) => { if (live && !isSignedOutError(e)) { console.error(e); setFailed(true); } },
     );
-    // 추천은 없어도 직접 입력할 수 있으므로 화면에 알리지 않는다.
-    withAuth(sb, () => loadItemNames(sb)).then(
-      (n) => { if (live) setNames(n); },
-      (e) => { if (!isSignedOutError(e)) console.error(e); },
-    );
     return () => { live = false; };
-  }, [sb]);
+  }, [sb, list]);
 
   const run = async (save: () => Promise<void>, done: () => void, message: string) => {
     setBusy(true); setError(null);
@@ -50,22 +48,22 @@ export default function ExcludedFoods({ sb }: { sb: SupabaseClient }) {
     const name = normalizeName(value);
     if (!foods || busy || name === "") return;
     if (foods.includes(name)) { setText(""); return; }
-    void run(() => addExcludedFood(sb, name), () => { setFoods(sorted([...foods, name])); setText(""); },
+    void run(() => addExcludedFood(sb, list, name), () => { setFoods(sorted([...foods, name])); setText(""); },
       "저장하지 못했습니다. 다시 시도하세요.");
   };
   const remove = (name: string) => {
     if (!foods) return;
-    void run(() => removeExcludedFood(sb, name), () => setFoods(foods.filter((f) => f !== name)),
+    void run(() => removeExcludedFood(sb, list, name), () => setFoods(foods.filter((f) => f !== name)),
       "삭제하지 못했습니다. 다시 시도하세요.");
   };
 
   const suggestions = foods ? suggestNames(names.filter((n) => !foods.includes(n)), text) : [];
 
   return (
-    <section className="card rankcard logform" aria-labelledby="excluded-foods">
+    <section className="card rankcard logform" aria-labelledby={titleId}>
       <div>
-        <h2 id="excluded-foods">혈당을 많이 올린 음식 예외</h2>
-        <div className="sub">여기에 넣은 음식은 연관성 화면의 &quot;혈당을 많이 올린 음식&quot; 목록에 나오지 않습니다. 기록한 이름과 똑같아야 합니다.</div>
+        <h2 id={titleId}>{TITLES[list]} 예외</h2>
+        <div className="sub">여기에 넣은 음식은 연관성 화면의 &quot;{TITLES[list]}&quot; 목록에 나오지 않습니다. 기록한 이름과 똑같아야 합니다.</div>
       </div>
       {failed && <div role="alert" className="lf-err">예외 음식 목록을 불러오지 못했습니다. 화면을 새로고침하세요.</div>}
       {!failed && !foods && <div className="sub" aria-busy="true">불러오는 중…</div>}

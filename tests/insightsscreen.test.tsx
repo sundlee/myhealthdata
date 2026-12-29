@@ -46,7 +46,7 @@ const highMeal = (): Partial<Loaded> => ({
 });
 
 test("예외 음식은 많이 올린 음식 목록에서 빼고, 뺀 수를 알린다", async () => {
-  mocks.excluded.mockResolvedValue(["피자", "먹은 적 없는 음식"]);
+  mocks.excluded.mockImplementation(async (_sb, kind) => (kind === "high" ? ["피자", "먹은 적 없는 음식"] : ["콜라"]));
   show(highMeal());
   await screen.findByRole("heading", { name: "혈당을 많이 올린 음식" });
   const high = card("혈당을 많이 올린 음식");
@@ -68,6 +68,32 @@ test("예외 음식을 불러오지 못하면 알리고 순위는 모두 보여�
   vi.spyOn(console, "error").mockImplementation(() => {});
   mocks.excluded.mockRejectedValue(new Error("x"));
   show(highMeal());
-  expect(await screen.findByRole("alert")).toHaveTextContent("예외 음식 목록을 불러오지 못했습니다");
+  await screen.findByRole("heading", { name: "혈당을 많이 올린 음식" });
+  expect(card("혈당을 많이 올린 음식").getByRole("alert")).toHaveTextContent("예외 음식 목록을 불러오지 못했습니다");
   expect(card("혈당을 많이 올린 음식").getByTitle("피자")).toBeInTheDocument();
+});
+
+// 식후에도 혈당이 그대로다.
+const lowMeal = (): Partial<Loaded> => ({
+  ...highMeal(), readings: highMeal().readings!.map((r) => ({ ...r, g: 100 })),
+});
+const LOW = "혈당을 거의 올리지 않은 음식";
+
+test("거의 올리지 않은 음식 목록에서도 그 목록의 예외 음식만 뺀다", async () => {
+  mocks.excluded.mockImplementation(async (_sb, kind) => (kind === "low" ? ["피자"] : ["콜라"]));
+  show(lowMeal());
+  await screen.findByRole("heading", { name: LOW });
+  expect(card(LOW).queryByTitle("피자")).toBeNull();
+  expect(card(LOW).getByTitle("콜라")).toBeInTheDocument();
+  expect(card(LOW).getByText(/예외 음식 1개를 뺐습니다/)).toBeInTheDocument();
+});
+
+test("한쪽 예외 목록만 불러오지 못하면 그 카드에만 알린다", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  mocks.excluded.mockImplementation(async (_sb, kind) => { if (kind === "low") throw new Error("x"); return []; });
+  show(lowMeal());
+  await screen.findByRole("heading", { name: LOW });
+  expect(card(LOW).getByRole("alert")).toHaveTextContent("예외 음식 목록을 불러오지 못했습니다");
+  expect(card(LOW).getByTitle("피자")).toBeInTheDocument();
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
 });
