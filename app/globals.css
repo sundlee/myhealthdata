@@ -100,10 +100,14 @@ th{color:var(--ink2);font-weight:500}
 .daylink{font:inherit;color:var(--link);background:none;border:0;padding:4px 0;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 footer{margin-top:40px;color:var(--ink2);font-size:12px}
 .filterbar{position:sticky;top:0;z-index:5;background:var(--page);padding:12px 0;margin-top:16px;
-  display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-bottom:1px solid var(--grid)}
+  display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--grid)}
 .filters{display:flex;flex-wrap:wrap;gap:6px}
 .filters button{font:inherit;font-size:14px;background:transparent;color:var(--ink2);border:0;
   border-radius:8px;padding:8px 14px;cursor:pointer}
+/* 위에 고정된 보기 구간은 한 줄로 두고 옆으로 민다. 센서가 늘어도 높이가 같다. */
+.filterbar>.sub{flex:none}
+.filterbar .filters{flex:1;min-width:0;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+.filterbar .filters button{flex:none;white-space:nowrap;outline-offset:-2px}
 .filters button:hover{color:var(--ink)}
 .filters button[aria-checked="true"]{background:var(--surface-card);color:var(--ink);font-weight:600}
 .toolbar{float:right;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
@@ -152,11 +156,6 @@ footer{margin-top:40px;color:var(--ink2);font-size:12px}
   .toolbar .btn{padding:8px 12px}
   .filters{gap:4px}
   .filters button{font-size:13px;padding:8px 10px}
-  /* 위에 고정된 보기 구간은 한 줄로 두고 옆으로 민다. 센서가 늘어도 높이가 같다. */
-  .filterbar{flex-wrap:nowrap}
-  .filterbar>.sub{flex:none}
-  .filterbar .filters{flex:1;min-width:0;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain}
-  .filterbar .filters button{flex:none;white-space:nowrap}
   body{padding-bottom:calc(60px + env(safe-area-inset-bottom))}
   #msg,#progress{bottom:calc(72px + env(safe-area-inset-bottom))}
 }

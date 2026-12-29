@@ -151,8 +151,7 @@ export function sourceText(p: Payload): string {
 export function renderDashboard(el: HTMLElement, payload: Payload, extra: DashboardExtra): void {
   root = el; D = payload; X = extra;
   root.innerHTML = DASH_HTML;
-  V = D.views[0];
-  try { V = D.views.find(v => v.key === localStorage.getItem("view")) || V; } catch (e) {}
+  V = latestView();
   DAY = X.today;
   renderAll();
 }
@@ -171,17 +170,26 @@ export function redrawCharts(): void {
 }
 
 /* ---------- 보기 구간 선택 ---------- */
+/** 고를 수 있는 보기 구간. 센서별이고 이른 센서가 먼저다. 통계를 낼 센서가 아직 없으면 전체 구간 하나를 쓴다. */
+const sensorViews = () => D!.views.length > 1 ? D!.views.slice(1) : D!.views;
+/** 가장 최근 센서. 처음 화면과 오늘은 오늘 혈당이 아직 없어도 이 구간으로 본다. */
+const latestView = () => sensorViews()[sensorViews().length - 1];
+
+/** 보기 구간을 바꾸고 전체를 다시 그린다. day가 없으면 그 구간의 첫날을 고른다. */
+function setView(view: View, day?: string) {
+  V = view;
+  DAY = day ?? viewDays()[0];
+  renderAll();
+}
+
 function renderSelector() {
   const d = D!;
-  $("viewSel").innerHTML = d.views.map(v =>
+  $("viewSel").innerHTML = sensorViews().map(v =>
     `<button type="button" role="radio" aria-checked="${v === V}" data-key="${v.key}">${v === V ? "<b aria-hidden=\"true\">✓</b> " : ""}${v.label}</button>`).join("");
   $("viewSel").querySelectorAll<HTMLButtonElement>("button").forEach(b => b.onclick = () => {
-    V = d.views.find(v => v.key === b.dataset.key)!;
-    DAY = viewDays()[0];
-    try { localStorage.setItem("view", V.key); } catch (e) {}
-    renderAll();
+    setView(d.views.find(v => v.key === b.dataset.key)!);
   });
-  // 휴대폰에서는 버튼이 한 줄이고 옆으로 민다. 고른 버튼을 가운데로 옮긴다.
+  // 버튼은 한 줄이고, 넘치면 옆으로 민다. 고른 버튼을 가운데로 옮긴다.
   const box = $("viewSel"), a = box.getBoundingClientRect();
   const b = box.querySelector<HTMLElement>('[aria-checked="true"]')!.getBoundingClientRect();
   box.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
@@ -254,8 +262,32 @@ type TraceRow = [string, number, number];
 const viewTrace = () => (D!.trace as TraceRow[]).filter(r => r[0] >= V!.from && r[0] <= V!.to);
 /** 보기 구간에서 측정값이 있는 날짜. 이른 날짜가 먼저다. */
 const viewDays = () => [...new Set(viewTrace().map(r => r[0].slice(0, 10)))];
-/** 고른 날의 측정값. 오늘은 보기 구간 밖이어도 보여준다. */
-const dayTrace = () => (DAY === X!.today ? D!.trace as TraceRow[] : viewTrace()).filter(r => r[0].startsWith(DAY));
+/** 고른 날의 측정값. 오늘과 어느 보기 구간에도 없는 날(교체 직후라 통계가 없는 센서)은 전체에서 찾는다. */
+const dayTrace = () => {
+  const of = (rows: TraceRow[]) => rows.filter(r => r[0].startsWith(DAY));
+  const own = DAY === X!.today ? [] : of(viewTrace());
+  return own.length ? own : of(D!.trace as TraceRow[]);
+};
+
+/**
+ * 화살표로 옮긴 날짜가 보기 구간 밖이면 그 날짜가 있는 센서로 보기 구간을 바꾼다.
+ * 두 센서에 걸친 날은 지나온 쪽에 가까운 센서를 고른다. 해당하는 센서가 없으면 보기 구간을 유지한다.
+ */
+function stepDay(day: string, back: boolean) {
+  const has = (v: View) => (D!.trace as TraceRow[]).some(r => r[0].startsWith(day) && r[0] >= v.from && r[0] <= v.to);
+  const found = has(V!) ? [] : sensorViews().filter(has);
+  moveTo(found.length ? (back ? found[found.length - 1] : found[0]) : V!, day);
+}
+
+/** 날짜와 보기 구간을 함께 바꾼다. 보기 구간이 그대로면 하루 보기만 다시 그린다. */
+function moveTo(view: View, day: string) {
+  if (view === V) return setDay(day);
+  // 위쪽 카드의 높이가 바뀌어도 누르던 버튼이 같은 자리에 있게 한다.
+  const top = $("dayBar").getBoundingClientRect().top;
+  setView(view, day);
+  const moved = $("dayBar").getBoundingClientRect().top - top;
+  if (moved) scrollBy({ top: moved, behavior: "instant" });
+}
 
 function setDay(day: string) {
   DAY = day;
@@ -266,27 +298,29 @@ function setDay(day: string) {
 /** 날짜 선택 칸과 고른 날의 요약, 식사 목록 */
 function renderDay() {
   // 최근 날짜가 먼저다. 오늘은 측정값이 없거나 보기 구간 밖이어도 고를 수 있다.
-  const today = X!.today, days = [...new Set([...viewDays(), today])].sort().reverse();
+  const today = X!.today, days = [...new Set([...viewDays(), DAY, today])].sort().reverse();
   const label = (d: string) => `${+d.slice(5, 7)}/${+d.slice(8)} (${"일월화수목금토"[new Date(d + "T00:00:00Z").getUTCDay()]})`;
-  const i = days.indexOf(DAY);
+  // 화살표는 보기 구간을 넘어 측정값이 있는 모든 날짜를 지난다.
+  const all = [...new Set([...(D!.trace as TraceRow[]).map(r => r[0].slice(0, 10)), today])].sort(), i = all.indexOf(DAY);
   $("dayBar").innerHTML =
-    `<button type="button" class="btn" aria-label="전날" ${i === days.length - 1 ? "disabled" : ""}>‹</button>` +
+    `<button type="button" class="btn" aria-label="전날" ${i <= 0 ? "disabled" : ""}>‹</button>` +
     `<select id="daySel" aria-label="하루 보기 날짜">` +
     days.map(d => `<option value="${d}"${d === DAY ? " selected" : ""}>${label(d)}</option>`).join("") + "</select>" +
-    `<button type="button" class="btn" aria-label="다음날" ${i <= 0 ? "disabled" : ""}>›</button>` +
-    `<button type="button" class="btn" ${DAY === today ? "disabled" : ""}>오늘</button>`;
+    `<button type="button" class="btn" aria-label="다음날" ${i === all.length - 1 ? "disabled" : ""}>›</button>` +
+    `<button type="button" class="btn" ${DAY === today && V === latestView() ? "disabled" : ""}>오늘</button>`;
   const select = $("daySel") as HTMLSelectElement;
-  select.onchange = () => { setDay(select.value); $("daySel").focus(); };
+  const pick = (day: string) => { moveTo(day === today ? latestView() : V!, day); $("daySel").focus(); };
+  select.onchange = () => pick(select.value);
   const [prev, next, now] = $("dayBar").querySelectorAll<HTMLButtonElement>("button");
-  const step = (to: number, name: string) => {
-    setDay(days[to]);
+  const step = (by: number, name: string) => {
+    stepDay(all[i + by], by < 0);
     // 다시 그리면 누른 버튼이 새로 만들어진다. 키보드로 이어서 누를 수 있게 한다.
     const again = $("dayBar").querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
     (again.disabled ? $("daySel") : again).focus();
   };
-  prev.onclick = () => step(i + 1, "전날");
-  next.onclick = () => step(i - 1, "다음날");
-  now.onclick = () => { setDay(today); $("daySel").focus(); };
+  prev.onclick = () => step(-1, "전날");
+  next.onclick = () => step(1, "다음날");
+  now.onclick = () => pick(today);
 
   const row = (DAY === today ? D!.views[0] : V!).daily.find(r => r.date === DAY);
   $("daySum").textContent = row
@@ -501,7 +535,7 @@ function dayAxisOf(from: string, to: string): ChartOpts["x"] {
 
 /**
  * 혈당이 아닌 기록을 보여줄 날짜 구간.
- * 센서별 보기는 그 센서의 기간이다. 최근 90일 보기는 마지막 혈당 측정일이 아니라 오늘까지다.
+ * 고른 센서의 기간이다. 가장 최근 센서는 마지막 혈당 측정일이 아니라 오늘까지다.
  */
 function recordRange(): { from: string; to: string } {
   const today = X!.today;
@@ -509,7 +543,7 @@ function recordRange(): { from: string; to: string } {
     return { from: new Date(Date.parse(today + "T00:00:00Z") - WINDOW_DAYS * 86400000).toISOString().slice(0, 10), to: today };
   }
   const from = V.from.slice(0, 10), to = V.to.slice(0, 10);
-  return { from, to: V === D.views[0] && today > to ? today : to };
+  return { from, to: V === latestView() && today > to ? today : to };
 }
 
 /* ---------- 차트 그리기 ---------- */

@@ -7,6 +7,8 @@ import type { MealRise } from "../lib/core/insights";
 import { redrawCharts, renderDashboard, renderRecords } from "../lib/dashboard/render";
 
 const payload = JSON.parse(readFileSync(join(process.cwd(), "tests/fixtures/payload.golden.json"), "utf8"));
+/** 센서 하나가 전체 기간(11/1~11/4)을 덮는 데이터 */
+const oneSensor = { ...payload, views: [payload.views[0], { ...payload.views[0], key: "s1", label: "센서 1" }] };
 const meal = (id: string, t: string, bookmarked: boolean): MealIn => ({
   id, eatenAt: Date.parse(t + ":00Z"), kind: "meal", timePrecise: true, unknown: false, note: null, bookmarked,
   items: [{ name: id, amount: null }],
@@ -59,7 +61,7 @@ test("BMI: 체중을 잰 날만 점을 찍고, 툴팁에 이어 쓴 체중의 �
   document.documentElement.style.setProperty("--bmi", "green");
   const root = document.createElement("div");
   document.body.append(root);
-  renderDashboard(root, payload, { meals: [], weightByDate: { "2026-11-01": 90.25, "2026-11-03": 86.64 }, notes: {}, today: "2026-11-04", bloodPressures: [] });
+  renderDashboard(root, oneSensor, { meals: [], weightByDate: { "2026-11-01": 90.25, "2026-11-03": 86.64 }, notes: {}, today: "2026-11-04", bloodPressures: [] });
   // "아침 혈당…" 섹션 바로 다음에 BMI 섹션이 따로 있다.
   const titles = [...root.querySelectorAll("h2")].map(h => h.textContent);
   expect(titles[titles.indexOf("아침 혈당, 일 평균, 수면 시간") + 1]).toBe("BMI");
@@ -85,7 +87,7 @@ test("BMI: 체중을 잰 날만 점을 찍고, 툴팁에 이어 쓴 체중의 �
 test("BMI: 체중 기록이 없으면 안내를 보이고 그래프를 그리지 않는다", () => {
   const root = document.createElement("div");
   document.body.append(root);
-  renderDashboard(root, payload, { meals: [], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [] });
+  renderDashboard(root, oneSensor, { meals: [], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [] });
   expect(root.querySelector("#bmi svg")).toBeNull();
   expect(root.querySelector("#bmiDesc")!.textContent).toContain("체중 기록이 없습니다");
   expect(root.querySelector("#morning .tip")).not.toBeNull();
@@ -99,7 +101,7 @@ test("혈압: BMI 섹션 바로 아래에 구간 안의 측정값을 모두 그�
   document.documentElement.style.setProperty("--s2", "orange");
   const root = document.createElement("div");
   document.body.append(root);
-  renderDashboard(root, payload, { meals: [], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [
+  renderDashboard(root, oneSensor, { meals: [], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [
     bp("2026-10-01", "07:00", 200, 150, 150),
     bp("2026-11-02", "06:00", 120, 80, 60, "<b>아침</b>"),
     bp("2026-11-02", "18:00", 131, 85, null),
@@ -130,14 +132,14 @@ test("혈압: BMI 섹션 바로 아래에 구간 안의 측정값을 모두 그�
 test("혈압: 맥박 기록이 없으면 평균 맥박을 비운다", () => {
   const root = document.createElement("div");
   document.body.append(root);
-  renderDashboard(root, payload, { meals: [], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [bp("2026-11-02", "06:00", 120, 80, null)] });
+  renderDashboard(root, oneSensor, { meals: [], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [bp("2026-11-02", "06:00", 120, 80, null)] });
   expect([...root.querySelectorAll("#bpTiles .v")].map(e => e.textContent)).toEqual(["120/80mmHg", "–", "1회"]);
 });
 
 test("혈압: 구간 안에 기록이 없으면 안내를 보이고 그래프를 그리지 않는다", () => {
   const root = document.createElement("div");
   document.body.append(root);
-  renderDashboard(root, payload, { meals: [], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [bp("2026-10-01", "07:00", 120, 80, null)] });
+  renderDashboard(root, oneSensor, { meals: [], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [bp("2026-10-01", "07:00", 120, 80, null)] });
   expect(root.querySelector("#bp svg")).toBeNull();
   expect(root.querySelector<HTMLElement>("#bpCard")!.hidden).toBe(true);
   expect(root.querySelector("#bpDesc")!.textContent).toContain("혈압 기록이 없습니다");
@@ -148,8 +150,7 @@ const later = { meals: [], weightByDate: { "2026-11-10": 90 }, notes: {}, today:
 const mount = () => { const el = document.createElement("div"); document.body.append(el); return el; };
 const hidden = (el: HTMLElement, id: string) => el.querySelector<HTMLElement>("#" + id)!.hidden;
 
-test("최근 90일 보기: 마지막 혈당 측정일 뒤의 혈압과 BMI도 오늘까지 보여준다", () => {
-  localStorage.removeItem("view");
+test("가장 최근 센서 보기: 마지막 혈당 측정일 뒤의 혈압과 BMI도 오늘까지 보여준다", () => {
   const root = mount();
   renderDashboard(root, payload, later);
   expect(hidden(root, "bpCard")).toBe(false);
@@ -157,8 +158,7 @@ test("최근 90일 보기: 마지막 혈당 측정일 뒤의 혈압과 BMI도 �
   expect(hidden(root, "bmiCard")).toBe(false);
 });
 
-test("최근 90일 보기: 마지막 혈당 측정일 뒤의 걸음 수도 보여준다", () => {
-  localStorage.removeItem("view");
+test("가장 최근 센서 보기: 마지막 혈당 측정일 뒤의 걸음 수도 보여준다", () => {
   const root = mount();
   const p = structuredClone(payload);
   p.healthFrom = "2026-11-02";
@@ -169,8 +169,8 @@ test("최근 90일 보기: 마지막 혈당 측정일 뒤의 걸음 수도 보�
 
 test("센서별 보기: 센서 기간 밖의 혈압은 보여주지 않는다", () => {
   const root = mount();
-  localStorage.setItem("view", payload.views[1].key);
-  try { renderDashboard(root, payload, later); } finally { localStorage.removeItem("view"); }
+  renderDashboard(root, payload, later);
+  pickView(root, 1);
   expect(hidden(root, "bpCard")).toBe(true);
 });
 
@@ -203,10 +203,9 @@ const dayMeals: MealIn[] = [
   { ...meal("약", "2026-11-03T09:00", false), kind: "supplement", items: [{ name: "유산균", amount: null }] },
   meal("전날", "2026-11-02T23:59", false), meal("다음날", "2026-11-04T00:00", false),
 ];
-const openDays = (today = "2026-11-04") => {
-  localStorage.removeItem("view");
+const openDays = (today = "2026-11-04", data = payload) => {
   const root = mount();
-  renderDashboard(root, payload, {
+  renderDashboard(root, data, {
     meals: dayMeals, rises: [{ mealId: "점심", status: "ok", rise: 42 }], weightByDate: {}, notes: {}, today, bloodPressures: [],
   });
   const select = () => root.querySelector<HTMLSelectElement>("#daySel")!;
@@ -217,7 +216,7 @@ const openDays = (today = "2026-11-04") => {
 };
 
 test("하루 보기: 처음에는 오늘이고, 측정값이 있는 날짜를 최근 순서로 고를 수 있다", () => {
-  const { root, select, button } = openDays();
+  const { root, select, button } = openDays("2026-11-04", oneSensor);
   expect(root.querySelector("#traceTitle")!.textContent).toBe("일별 혈당 추이");
   expect(select().value).toBe("2026-11-04");
   const values = [...select().options].map(o => o.value);
@@ -253,7 +252,7 @@ test("하루 보기: 그날의 혈당 요약을 보여준다", () => {
 });
 
 test("하루 보기: 전날과 다음날로 옮기고 양 끝에서 멈춘다", () => {
-  const { select, choose, button } = openDays();
+  const { select, choose, button } = openDays("2026-11-04", oneSensor);
   const days = [...select().options].map(o => o.value);
   choose(days[1]);
   button("다음날").click();
@@ -267,13 +266,13 @@ test("하루 보기: 전날과 다음날로 옮기고 양 끝에서 멈춘다", 
 
 test("하루 보기: 일별 요약의 날짜를 누르면 열리고, 다시 그려도 유지하며, 보기 구간을 바꾸면 그 구간의 첫날로 옮긴다", () => {
   const { root, select, markers } = openDays();
+  pickView(root, 1);
   root.querySelector<HTMLButtonElement>('#dailyTbl button[data-day="2026-11-02"]')!.click();
   expect(select().value).toBe("2026-11-02");
   redrawCharts();
   expect(markers()).toBe(1);
   root.querySelector<HTMLButtonElement>(`#viewSel button[data-key="${payload.views[2].key}"]`)!.click();
   expect(select().value).toBe("2026-11-03");
-  localStorage.removeItem("view");
 });
 
 test("보기 구간: 한 줄을 넘겨 가려진 선택 버튼을 보이는 곳으로 옮긴다", () => {
@@ -289,11 +288,10 @@ test("보기 구간: 한 줄을 넘겨 가려진 선택 버튼을 보이는 곳�
 
 test("일별 혈당 추이: 고른 날짜의 달리기 구간을 띠와 시각으로 표시하고 툴팁에도 적는다", () => {
   document.documentElement.style.setProperty("--run", "navy");
-  localStorage.removeItem("view");
   const root = mount();
   const day = "2026-11-03", at = payload.trace.map((r: [string]) => r[0]).filter((t: string) => t.startsWith(day));
   const from = at[0], to = at[Math.floor(at.length / 2)];
-  renderDashboard(root, payload, {
+  renderDashboard(root, oneSensor, {
     meals: [], weightByDate: {}, notes: {}, today: "2026-11-04", bloodPressures: [], runs: [{ from, to }, { from: "2026-11-02T23:30", to: "2026-11-03T00:20" }],
   });
   const choose = (v: string) => { const s = root.querySelector<HTMLSelectElement>("#daySel")!; s.value = v; s.dispatchEvent(new Event("change")); };
@@ -352,7 +350,7 @@ test("하루 보기: 오늘 혈당이 아직 없어도 오늘을 보여주고, �
   expect(select().value).toBe("2026-11-04");
 });
 
-test("하루 보기: 지난 센서 구간에서도 오늘 버튼은 오늘의 혈당을 보여준다", () => {
+test("하루 보기: 지난 센서 구간에서 오늘 버튼을 누르면 최근 센서로 바뀌고 오늘의 혈당을 보여준다", () => {
   const { root, select } = openDays();
   root.querySelector<HTMLButtonElement>(`#viewSel button[data-key="${payload.views[1].key}"]`)!.click();
   expect(select().value).toBe("2026-11-01");
@@ -360,5 +358,94 @@ test("하루 보기: 지난 센서 구간에서도 오늘 버튼은 오늘의 �
   expect(select().value).toBe("2026-11-04");
   expect(root.querySelector("#daySum")!.textContent).toContain("평균");
   expect(root.querySelector("#trace path[stroke-width='2']")!.getAttribute("d")).not.toBe("");
+  expect(viewKey(root)).toBe("s2");
+});
+
+const viewKey = (root: HTMLElement) => root.querySelector<HTMLElement>('#viewSel [aria-checked="true"]')!.dataset.key;
+const pickView = (root: HTMLElement, i: number) => root.querySelector<HTMLButtonElement>(`#viewSel button[data-key="${payload.views[i].key}"]`)!.click();
+
+test("하루 보기: 화살표로 센서의 첫날보다 앞이나 마지막 날보다 뒤로 가면 그 날짜의 센서로 보기 구간이 바뀐다", () => {
+  const { root, select, button } = openDays();
+  pickView(root, 2);
+  expect(select().value).toBe("2026-11-03");
+  expect(button("전날").disabled).toBe(false);
+  button("전날").click();
+  expect(select().value).toBe("2026-11-02");
+  expect(viewKey(root)).toBe("s1");
+  expect(document.activeElement).toBe(button("전날"));
+  // 요약도 바뀐 센서의 것이다.
+  expect([...root.querySelectorAll<HTMLElement>("#dailyTbl button[data-day]")].map(b => b.dataset.day)).not.toContain("2026-11-04");
+  button("다음날").click();
+  expect(select().value).toBe("2026-11-03");
+  expect(viewKey(root)).toBe("s2");
+  pickView(root, 1);
+  expect(button("전날").disabled).toBe(true);
+});
+
+test("하루 보기: 두 센서에 걸친 날은 지나온 쪽에 가까운 센서로 옮기고, 혈당이 없는 오늘은 보기 구간을 유지한다", () => {
+  const root = mount(), p = structuredClone(payload);
+  // 센서 1이 11/3 오전까지, 센서 2가 11/3 오후부터다.
+  p.views[1].to = "2026-11-03T11:55"; p.views[2].from = "2026-11-03T12:00";
+  renderDashboard(root, p, { meals: [], weightByDate: {}, notes: {}, today: "2026-11-06", bloodPressures: [] });
+  const at = () => [root.querySelector<HTMLSelectElement>("#daySel")!.value, viewKey(root)];
+  const press = (name: string) => root.querySelector<HTMLButtonElement>(`#dayBar button[aria-label="${name}"]`)!.click();
+  press("전날"); press("전날");
+  expect(at()).toEqual(["2026-11-03", "s2"]);
+  press("전날");
+  expect(at()).toEqual(["2026-11-02", "s1"]);
+  press("다음날");
+  expect(at()).toEqual(["2026-11-03", "s1"]);
+  press("다음날"); press("다음날");
+  expect(at()).toEqual(["2026-11-06", "s2"]);
+});
+
+test("하루 보기: 오늘 혈당이 없어도 오늘 버튼과 날짜 선택 칸은 최근 센서로 바꾼다", () => {
+  const { root, select, choose } = openDays("2026-11-06");
+  const goes = [() => [...root.querySelectorAll<HTMLButtonElement>("#dayBar button")].at(-1)!.click(), () => choose("2026-11-06")];
+  for (const go of goes) {
+    pickView(root, 1);
+    go();
+    expect([select().value, viewKey(root)]).toEqual(["2026-11-06", "s2"]);
+    expect(document.activeElement).toBe(select());
+  }
+});
+
+test("하루 보기: 센서를 교체한 오늘을 이전 센서로 보고 있으면 오늘 버튼으로 최근 센서로 간다", () => {
+  const root = mount(), p = structuredClone(payload);
+  p.views[1].to = "2026-11-03T11:55"; p.views[2].from = "2026-11-03T12:00";
+  p.trace = p.trace.filter((r: [string]) => r[0] < "2026-11-04");
+  renderDashboard(root, p, { meals: [], weightByDate: {}, notes: {}, today: "2026-11-03", bloodPressures: [] });
+  pickView(root, 1);
+  root.querySelector<HTMLButtonElement>('#dayBar button[aria-label="다음날"]')!.click();
+  root.querySelector<HTMLButtonElement>('#dayBar button[aria-label="다음날"]')!.click();
+  expect(viewKey(root)).toBe("s1");
+  const today = () => [...root.querySelectorAll<HTMLButtonElement>("#dayBar button")].at(-1)!;
+  expect(today().disabled).toBe(false);
+  today().click();
+  expect(viewKey(root)).toBe("s2");
+  expect(today().disabled).toBe(true);
+});
+
+test("보기 구간: 센서만 고를 수 있고, 처음에는 가장 최근 센서다", () => {
+  localStorage.setItem("view", "all"); // 이전 버전이 저장한 값은 쓰지 않는다.
+  const { root } = openDays();
   localStorage.removeItem("view");
+  expect([...root.querySelectorAll<HTMLElement>("#viewSel button")].map(b => b.dataset.key)).toEqual(["s1", "s2"]);
+  expect(viewKey(root)).toBe("s2");
+});
+
+test("보기 구간: 통계를 낼 센서가 아직 없으면 전체 구간 하나를 보여준다", () => {
+  const { root, select } = openDays("2026-11-04", { ...payload, views: [payload.views[0]] });
+  expect(viewKey(root)).toBe("all");
+  expect(select().value).toBe("2026-11-04");
+});
+
+test("하루 보기: 교체 직후라 보기 구간이 없는 센서의 날짜도 화살표로 볼 수 있다", () => {
+  // 센서 2는 통계에 쓸 값이 없어 보기 구간에 없다.
+  const { root, select, button } = openDays("2026-11-04", { ...payload, views: payload.views.slice(0, 2) });
+  button("전날").click();
+  expect([select().value, viewKey(root)]).toEqual(["2026-11-03", "s1"]);
+  expect(root.querySelector("#daySum")!.textContent).toBe("센서 교체 직후의 측정값만 있어 통계가 없습니다.");
+  button("전날").click();
+  expect(select().value).toBe("2026-11-02");
 });
