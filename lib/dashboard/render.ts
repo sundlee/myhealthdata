@@ -15,7 +15,7 @@ export interface DashboardExtra {
   meals: MealIn[]; weightByDate: Record<string, number>; notes: Record<string, string>;
   /** 식사별 혈당 상승폭. 식사 툴팁에 쓴다. */
   rises?: MealRise[];
-  /** 달리기와 수면 구간. 일별 혈당 추이에 띠로 그린다. */
+  /** 달리기와 수면 구간. 일별 추이에 띠로 그린다. */
   runs?: TimeSpan[];
   sleeps?: TimeSpan[];
   /** 측정한 순서대로 둔다. */
@@ -29,7 +29,7 @@ let D: Payload | null = null;
 let V: View | null = null;
 /** 식사, 체중, 메모, 혈압 */
 let X: DashboardExtra | null = null;
-/** 일별 혈당 추이에서 고른 날짜(YYYY-MM-DD). 처음에는 오늘이다. */
+/** 일별 추이에서 고른 날짜(YYYY-MM-DD). 처음에는 오늘이다. */
 let DAY = "";
 
 const $ = (id: string) => root!.querySelector<HTMLElement>("#" + id)!;
@@ -80,7 +80,7 @@ const DASH_HTML = `
   <div class="legend" id="segLegend"></div>
 </div>
 
-<h2 id="traceTitle">일별 혈당 추이</h2>
+<h2 id="traceTitle">일별 추이</h2>
 <div class="sub">고른 날짜의 혈당을 보여줍니다. 일별 요약의 날짜를 눌러도 됩니다.</div>
 <div class="card">
   <div class="daybar" id="dayBar"></div>
@@ -660,7 +660,7 @@ function morningReading(): ChartOpts["reading"] {
   };
 }
 
-/** 일별 혈당 추이. 고른 날짜의 0시부터 24시까지 그린다. */
+/** 일별 추이. 고른 날짜의 0시부터 24시까지 그린다. */
 function renderTrace() {
   const day = DAY, d0 = tms(day + "T00:00");
   const T = dayTrace(), tx = T.map(r => tms(r[0]));
