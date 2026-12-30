@@ -87,14 +87,18 @@ const DASH_HTML = `
   <div class="legend">
     <span><i class="ln" style="background:var(--s1)"></i>통계에 포함</span>
     <span><i class="ln" style="background:var(--ink2)"></i>센서 교체 직후 (통계에서 제외)</span>
+    <span id="morningMarkLegend"></span>
     <span><i class="ln" style="background:var(--s2)"></i>식사</span>
     <span><i class="ln" style="background:var(--bm);height:3px"></i>북마크한 식사</span>
     <span><i class="ln" style="background:var(--run);height:10px;opacity:.45"></i>달리기</span>
     <span><i class="ln" style="background:var(--sleep);height:10px;opacity:.6"></i>수면</span>
+    <span id="dayBpLegend"><i class="ln" style="background:var(--bp);width:3px;height:14px"></i>혈압 (위 수축기, 아래 이완기)</span>
   </div>
   <div class="chart" id="trace"></div>
+  <div class="chart" id="dayBp"></div>
   <div id="dayInfo">
     <div class="sub" id="daySum"></div>
+    <div class="sub" id="dayBpNote"></div>
     <ul class="daymeals" id="dayMeals"></ul>
   </div>
 </div>
@@ -271,6 +275,9 @@ const dayTrace = () => {
   return own.length ? own : of(D!.trace as TraceRow[]);
 };
 
+/** 고른 날의 통계를 읽을 보기 구간 */
+const dayView = () => DAY === X!.today ? D!.views[0] : V!;
+
 /**
  * 화살표로 옮긴 날짜가 보기 구간 밖이면 그 날짜가 있는 센서로 보기 구간을 바꾼다.
  * 두 센서에 걸친 날은 지나온 쪽에 가까운 센서를 고른다. 해당하는 센서가 없으면 보기 구간을 유지한다.
@@ -324,7 +331,7 @@ function renderDay() {
   next.onclick = () => step(1, "다음날");
   now.onclick = () => pick(today);
 
-  const row = (DAY === today ? D!.views[0] : V!).daily.find(r => r.date === DAY);
+  const row = dayView().daily.find(r => r.date === DAY);
   $("daySum").textContent = row
     ? `평균 ${row.mean} mg/dL · 목표 범위 ${row.tir}% · 최저 ${row.min} · 최고 ${row.max}`
     : dayTrace().length ? "센서 교체 직후의 측정값만 있어 통계가 없습니다." : "이 날의 혈당 데이터가 아직 없습니다.";
@@ -374,9 +381,18 @@ interface ChartOpts {
   };
   refs?: { y: number; label: string }[];
   markers?: MealMarker[];
+  /** 측정값 하나를 짚는 세로선과 점. html은 툴팁의 내용이다. */
+  reading?: { x: number; y: number; color: string; html: string };
   /** 시간 구간의 배경 띠 */
   bands?: { from: number; to: number; label: string; color: string; op: number }[];
   tip: (i: number) => string;
+}
+
+/** 툴팁을 x(svg 단위)의 오른쪽에 둔다. 자리가 없으면 왼쪽에 둔다. */
+function placeTip(tip: HTMLElement, svg: SVGElement, W: number, x: number, top: number) {
+  const rect = svg.getBoundingClientRect(), scale = rect.width / W, tw = tip.offsetWidth;
+  let left = x * scale + 12; if (left + tw > rect.width) left = x * scale - tw - 12;
+  tip.style.left = Math.max(0, left) + "px"; tip.style.top = (top * scale) + "px";
 }
 
 function chart(id: string, o: ChartOpts) {
@@ -488,31 +504,41 @@ function chart(id: string, o: ChartOpts) {
       dot.setAttribute("fill", L ? L.color : o.bars!.color);
     } else dot.setAttribute("visibility", "hidden");
     tip.innerHTML = o.tip(i); tip.style.display = "block";
-    const scale = rect.width / W, tw = tip.offsetWidth;
-    let left = cx * scale + 12; if (left + tw > rect.width) left = cx * scale - tw - 12;
-    tip.style.left = Math.max(0, left) + "px"; tip.style.top = (m.t * scale) + "px";
+    placeTip(tip, svg, W, cx, m.t);
   };
   hit.addEventListener("pointermove", move as EventListener);
   hit.addEventListener("pointerdown", move as EventListener);
   hit.addEventListener("pointerleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); });
 
-  // 식사 세로선: 선 위에 올리거나 누르면 같은 툴팁 박스에 식사 내용을 보여준다.
+  // 식사와 아침 혈당의 세로선: 선 위에 올리거나 누르면 같은 툴팁 박스에 내용을 보여준다.
+  const picks: { x: number; html: string }[] = [];
+  const addPick = (x: number, html: string, attrs: Record<string, string> = {}) => {
+    const self = { x, html };
+    picks.push(self);
+    const target = el("line", { x1: x, x2: x, y1: m.t, y2: m.t + ph, stroke: "transparent", "stroke-width": 10, style: "cursor:pointer", ...attrs }, svg);
+    const show = (ev: PointerEvent) => {
+      // 선이 붙어 있으면 누르는 영역이 겹친다. 가리킨 곳에서 가장 가까운 선을 고른다.
+      const rect = svg.getBoundingClientRect(), px = (ev.clientX - rect.left) * (W / rect.width);
+      const near = Number.isFinite(px) ? picks.reduce((a, c) => Math.abs(c.x - px) < Math.abs(a.x - px) ? c : a) : self;
+      cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden");
+      tip.innerHTML = near.html; tip.style.display = "block";
+      placeTip(tip, svg, W, near.x, m.t);
+    };
+    for (const type of ["pointerenter", "pointermove", "pointerdown"]) target.addEventListener(type, show as EventListener);
+    target.addEventListener("pointerleave", () => { tip.style.display = "none"; });
+  };
   for (const mk of o.markers || []) {
     const x = sx(tms(mk.t));
     if (x < m.l || x > m.l + pw) continue;
     el("line", { x1: x, x2: x, y1: m.t, y2: m.t + ph, stroke: css(mk.bookmarked ? "--bm" : "--s2"), "stroke-width": mk.bookmarked ? 3 : 1.5, ...(mk.precise ? {} : { "stroke-dasharray": "3 3" }), "pointer-events": "none" }, svg);
-    const target = el("line", { x1: x, x2: x, y1: m.t, y2: m.t + ph, stroke: "transparent", "stroke-width": 10, style: "cursor:pointer" }, svg);
     const memo = mk.note?.trim();
-    const show = () => {
-      cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden");
-      tip.innerHTML = `${mk.t.replace("T", " ")}<br>${mk.bookmarked ? "북마크한 식사" : "식사"}: ${esc(mk.label)}${mk.rise ? `<br>${esc(mk.rise)}` : ""}${memo ? `<div class="memo">메모: ${esc(memo)}</div>` : ""}`; tip.style.display = "block";
-      const rect = svg.getBoundingClientRect(), scale = rect.width / W, tw = tip.offsetWidth;
-      let left = x * scale + 12; if (left + tw > rect.width) left = x * scale - tw - 12;
-      tip.style.left = Math.max(0, left) + "px"; tip.style.top = (m.t * scale) + "px";
-    };
-    target.addEventListener("pointerenter", show);
-    target.addEventListener("pointerdown", show);
-    target.addEventListener("pointerleave", () => { tip.style.display = "none"; });
+    addPick(x, `${mk.t.replace("T", " ")}<br>${mk.bookmarked ? "북마크한 식사" : "식사"}: ${esc(mk.label)}${mk.rise ? `<br>${esc(mk.rise)}` : ""}${memo ? `<div class="memo">메모: ${esc(memo)}</div>` : ""}`);
+  }
+  if (o.reading) {
+    const { y, color, html } = o.reading, x = sx(o.reading.x);
+    el("line", { x1: x, x2: x, y1: m.t, y2: m.t + ph, stroke: color, "stroke-width": 1.5, "pointer-events": "none" }, svg);
+    el("circle", { cx: x, cy: sy(y), r: 4, fill: color, stroke: css("--surface"), "stroke-width": 2, "pointer-events": "none" }, svg);
+    addPick(x, html, { class: "reading" });
   }
   for (const draw of bandLabels) draw();
 }
@@ -553,6 +579,14 @@ function recordRange(): { from: string; to: string } {
 }
 
 /* ---------- 차트 그리기 ---------- */
+/** 혈압 툴팁의 내용 */
+function pressureText(b: BloodPressureIn): string {
+  const memo = b.note?.trim();
+  return `${b.date}${b.time ? ` ${b.time}` : ""}<br>수축기 <b>${b.systolic}</b> mmHg<br>이완기 <b>${b.diastolic}</b> mmHg` +
+    (b.pulse != null ? `<br>맥박 ${b.pulse} bpm` : "") +
+    (memo ? `<div class="memo">메모: ${esc(memo)}</div>` : "");
+}
+
 /** BMI와 혈압. 혈당 데이터가 없어도 그린다. */
 function renderRecordCharts() {
   const S1 = css("--s1"), S2 = css("--s2");
@@ -605,17 +639,26 @@ function renderRecordCharts() {
       x: dayAxis,
       y: { min: Math.floor((Math.min(...dia) - 5) / 10) * 10, max: Math.ceil((Math.max(...sys) + 5) / 10) * 10 },
       lines: [{ ys: dia, color: S2, dots: true }, { ys: sys, color: S1, dots: true }],
-      tip: i => {
-        const b = P[i], memo = b.note?.trim();
-        return `${b.date}${b.time ? ` ${b.time}` : ""}<br>수축기 <b>${b.systolic}</b> mmHg<br>이완기 <b>${b.diastolic}</b> mmHg` +
-          (b.pulse != null ? `<br>맥박 ${b.pulse} bpm` : "") +
-          (memo ? `<div class="memo">메모: ${esc(memo)}</div>` : "");
-      },
+      tip: i => pressureText(P[i]),
     });
   }
 }
 
 const glucoseRefs = [{ y: 180, label: "180 상한" }, { y: 70, label: "70 하한" }];
+
+/** 고른 날짜의 아침 혈당 표시. 일별 요약과 아침 혈당 그래프에 쓰는 값과 같다. 값이 없으면 undefined. */
+function morningReading(): ChartOpts["reading"] {
+  const view = dayView(), at = D!.morningTime;
+  const m = view.morning.find(r => r.date === DAY), mean = view.daily.find(r => r.date === DAY)?.mean;
+  if (!m) return undefined;
+  const diff = mean == null ? 0 : m.value - mean;
+  return {
+    x: tms(`${DAY}T${at}`), y: m.value, color: css("--s1"),
+    html: `${DAY} ${at}<br>아침 혈당 <b>${m.value}</b> mg/dL` +
+      (mean == null ? "" : `<br>일 평균 ${mean} mg/dL` + (diff ? `보다 ${Math.abs(diff)} ${diff > 0 ? "높음" : "낮음"}` : "과 같음")) +
+      (m.time === at ? "" : `<br>측정 시각 ${m.time}`),
+  };
+}
 
 /** 일별 혈당 추이. 고른 날짜의 0시부터 24시까지 그린다. */
 function renderTrace() {
@@ -625,6 +668,9 @@ function renderTrace() {
     (spans ?? []).filter(r => r.from < day + "T24:00" && r.to > day + "T00:00")
       .map(r => ({ from: tms(r.from), to: tms(r.to), label: `${name} ${r.from.slice(11)}–${r.to.slice(11)}`, color, op }));
   const bands = [...bandsOf(X!.sleeps, "수면", css("--sleep"), .28), ...bandsOf(X!.runs, "달리기", css("--run"), .18)];
+  const reading = morningReading();
+  $("morningMarkLegend").hidden = !reading;
+  $("morningMarkLegend").innerHTML = `<i class="ln" style="background:var(--s1);width:2px;height:14px"></i>아침 혈당 (${D!.morningTime})`;
   chart("trace", {
     label: `${day} 혈당 추이`, h: 260, xs: tx,
     x: { min: d0, max: d0 + 86400000, ticks: [0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => [d0 + h * 3600000, `${String(h).padStart(2, "0")}:00`]) },
@@ -634,9 +680,67 @@ function renderTrace() {
     refs: glucoseRefs,
     bands,
     markers: mealMarkers(X!.meals, day + "T00:00", day + "T23:59", X!.rises),
+    reading,
     tip: i => `${T[i][0].replace("T", " ")}<br><b>${T[i][1]}</b> mg/dL${T[i][2] ? "<br>센서 교체 직후 · 통계에서 제외" : ""}` +
       bands.filter(r => tx[i] >= r.from && tx[i] <= r.to).map(r => `<br>${r.label}`).join(""),
   });
+  renderDayPressure();
+}
+
+/**
+ * 고른 날짜의 혈압. 혈당 그래프 바로 아래에 같은 시간축으로 그린다.
+ * 혈당과 단위가 달라 눈금을 겹치지 않는다. 막대의 위쪽 끝은 수축기, 아래쪽 끝은 이완기다.
+ */
+function renderDayPressure() {
+  const all = X!.bloodPressures.filter(b => b.date === DAY), untimed = all.filter(b => !b.time);
+  const value = (b: BloodPressureIn) => `${b.systolic}/${b.diastolic}`;
+  $("dayBpNote").textContent = untimed.length ? `혈압 ${untimed.map(value).join(", ")} mmHg (시각 없음)` : "";
+  const box = $("dayBp"), P = all.filter(b => b.time);
+  box.innerHTML = "";
+  box.hidden = $("dayBpLegend").hidden = !P.length;
+  if (!P.length) return;
+
+  // 좌우 여백은 기준선이 있는 혈당 그래프(chart의 refs)와 같아야 시각이 위아래로 맞는다.
+  const W = box.clientWidth || 600, H = 104, m = { l: 44, r: 56, t: 22, b: 8 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b, color = css("--bp"), d0 = tms(DAY + "T00:00");
+  // 날마다 높이를 비교할 수 있게 눈금은 고정하고, 벗어난 값이 있을 때만 넓힌다.
+  const min = Math.min(60, ...P.map(b => b.diastolic)), max = Math.max(140, ...P.map(b => b.systolic));
+  const sy = (v: number) => m.t + ph - (v - min) / (max - min) * ph;
+  const pts = P.map(b => ({ b, x: m.l + (tms(`${DAY}T${b.time}`) - d0) / 86400000 * pw }));
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": `${DAY} 혈압: ${P.map(b => `${b.time} ${value(b)}`).join(", ")}` }, box);
+  el("text", { x: 0, y: 11, fill: css("--ink2"), "font-size": 11 }, svg).textContent = "혈압 (mmHg)";
+  for (const t of [80, 120]) {
+    el("line", { x1: m.l, x2: m.l + pw, y1: sy(t), y2: sy(t), stroke: css("--grid"), "stroke-width": 1 }, svg);
+    el("text", { x: m.l - 6, y: sy(t) + 4, "text-anchor": "end", fill: css("--ink2"), "font-size": 11 }, svg).textContent = String(t);
+  }
+  for (const { b, x } of pts) {
+    el("line", { x1: x, x2: x, y1: sy(b.systolic), y2: sy(b.diastolic), stroke: color, "stroke-width": 3 }, svg);
+    for (const v of [b.systolic, b.diastolic]) el("circle", { cx: x, cy: sy(v), r: 4, fill: color, stroke: css("--surface"), "stroke-width": 2 }, svg);
+  }
+  // 숫자가 겹치면 나중에 잰 값만 쓴다.
+  let nextX = Infinity;
+  for (const { b, x } of pts.slice().reverse()) {
+    const lx = Math.max(m.l + 20, x);
+    if (nextX - lx < 46) continue;
+    nextX = lx;
+    // 숫자 밑에 있는 다른 막대가 더 높으면 그 위에 쓴다.
+    const top = Math.max(...pts.filter(p => Math.abs(p.x - lx) < 24).map(p => p.b.systolic));
+    el("text", { x: lx, y: sy(top) - 8, "text-anchor": "middle", fill: css("--ink"), "font-size": 11, stroke: css("--surface"), "stroke-width": 3, "paint-order": "stroke" }, svg).textContent = value(b);
+  }
+
+  const tip = document.createElement("div"); tip.className = "tip"; box.appendChild(tip);
+  const hit = el("rect", { x: m.l, y: 0, width: pw, height: H, fill: "transparent" }, svg);
+  const move = (ev: PointerEvent) => {
+    const rect = svg.getBoundingClientRect(), px = (ev.clientX - rect.left) * (W / rect.width);
+    const near = pts.reduce((a, c) => Math.abs(c.x - px) < Math.abs(a.x - px) ? c : a);
+    // 이어서 잰 값은 막대가 붙어 있어 따로 가리킬 수 없다. 함께 적는다.
+    tip.innerHTML = pts.filter(p => Math.abs(p.x - near.x) < 8).map(p => `<div>${pressureText(p.b)}</div>`).join("");
+    tip.style.display = "block";
+    placeTip(tip, svg, W, near.x, m.t);
+  };
+  hit.addEventListener("pointermove", move as EventListener);
+  hit.addEventListener("pointerdown", move as EventListener);
+  hit.addEventListener("pointerleave", () => { tip.style.display = "none"; });
 }
 
 function renderCharts() {

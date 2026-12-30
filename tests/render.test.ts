@@ -211,7 +211,7 @@ const openDays = (today = "2026-11-04", data = payload) => {
   const select = () => root.querySelector<HTMLSelectElement>("#daySel")!;
   const choose = (v: string) => { select().value = v; select().dispatchEvent(new Event("change")); };
   const button = (name: string) => root.querySelector<HTMLButtonElement>(`#dayBar button[aria-label="${name}"]`)!;
-  const markers = () => root.querySelectorAll('#trace line[stroke="transparent"]').length;
+  const markers = () => root.querySelectorAll('#trace line[stroke="transparent"]:not(.reading)').length;
   return { root, select, choose, button, markers };
 };
 
@@ -480,4 +480,115 @@ test("섹션 순서: 일별 혈당 추이, 일별 요약, 아침 혈당 순서�
   expect([...root.querySelectorAll("h2")].map(h => h.textContent)).toEqual([
     "혈당 요약", "일별 혈당 추이", "일별 요약", "아침 혈당, 일 평균, 수면 시간", "BMI", "혈압", "하루 혈당 패턴 (AGP)", "활동",
   ]);
+});
+
+const pressure = (time: string | null, systolic: number, diastolic: number, more = {}) =>
+  ({ date: "2026-11-01", time, systolic, diastolic, pulse: null, note: null, ...more });
+const openPressure = (bloodPressures: ReturnType<typeof pressure>[], more = {}) => {
+  document.documentElement.style.setProperty("--bp", "crimson");
+  const root = mount();
+  renderDashboard(root, payload, { meals: [], weightByDate: {}, notes: {}, today: "2026-11-01", bloodPressures, ...more });
+  const box = root.querySelector<HTMLElement>("#dayBp")!;
+  const labels = () => [...box.querySelectorAll("svg text")].map(t => t.textContent!).filter(t => t.includes("/"));
+  return { root, box, labels, legend: root.querySelector<HTMLElement>("#dayBpLegend")! };
+};
+
+test("일별 혈당 추이의 혈압: 고른 날짜의 측정값을 혈당 그래프와 같은 시간축에 막대와 숫자로 그린다", () => {
+  const { box, labels, legend, root } = openPressure(
+    [pressure("08:00", 121, 79), pressure("20:00", 118, 76), pressure("08:00", 150, 90, { date: "2026-11-02" })],
+    { meals: [meal("아침", "2026-11-01T08:00", false)] });
+  expect(root.querySelector("#trace")!.nextElementSibling).toBe(box);
+  expect([box.hidden, legend.hidden]).toEqual([false, false]);
+  expect(labels().sort()).toEqual(["118/76", "121/79"]);
+  const bars = [...box.querySelectorAll('line[stroke="crimson"]')];
+  expect(bars).toHaveLength(2);
+  expect(+bars[0].getAttribute("x1")!).toBeCloseTo(+root.querySelector('#trace line[stroke="transparent"]')!.getAttribute("x1")!, 1);
+  expect(box.querySelector("svg")!.getAttribute("aria-label")).toContain("08:00 121/79");
+});
+
+test("일별 혈당 추이의 혈압: 숫자가 겹치면 마지막 값만 쓰고, 툴팁에는 이어서 잰 값을 모두 적는다", () => {
+  const { box, labels } = openPressure([
+    pressure("08:00", 131, 85), pressure("08:03", 121, 79, { pulse: 66, note: "<b>쉰 뒤</b>" }), pressure("20:00", 118, 76)]);
+  expect(labels().sort()).toEqual(["118/76", "121/79"]);
+  expect(box.querySelectorAll('line[stroke="crimson"]')).toHaveLength(3);
+  const svg = box.querySelector("svg")!;
+  const [, , W, H] = svg.getAttribute("viewBox")!.split(" ").map(Number);
+  svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: W, height: H }) as DOMRect;
+  const hit = svg.querySelector('rect[fill="transparent"]')!, tip = box.querySelector<HTMLElement>(".tip")!;
+  hit.dispatchEvent(new MouseEvent("pointermove", { clientX: +hit.getAttribute("x")! + +hit.getAttribute("width")! / 3 }));
+  expect(tip.style.display).toBe("block");
+  for (const text of ["08:00", "131", "85", "08:03", "121", "79", "맥박 66 bpm", "메모: <b>쉰 뒤</b>"]) expect(tip.textContent).toContain(text);
+  expect(tip.textContent).not.toContain("118");
+  hit.dispatchEvent(new Event("pointerleave"));
+  expect(tip.style.display).toBe("none");
+});
+
+test("일별 혈당 추이의 혈압: 기록이 없는 날은 칸과 범례를 숨기고, 시각이 없는 기록은 요약에 적는다", () => {
+  const none = openPressure([pressure("08:00", 121, 79, { date: "2026-11-02" })]);
+  expect([none.box.hidden, none.legend.hidden, none.box.innerHTML]).toEqual([true, true, ""]);
+  expect(none.root.querySelector("#dayBpNote")!.textContent).toBe("");
+  const untimed = openPressure([pressure(null, 121, 79), pressure(null, 125, 80)]);
+  expect(untimed.box.hidden).toBe(true);
+  expect(untimed.root.querySelector("#dayBpNote")!.textContent).toBe("혈압 121/79, 125/80 mmHg (시각 없음)");
+});
+
+test("일별 혈당 추이의 혈압: 오늘 혈당이 없어도 그리고, 날짜를 바꾸면 다시 그린다", () => {
+  const { root, box, labels } = openPressure([pressure("08:00", 121, 79, { date: "2026-11-05" })], { today: "2026-11-05" });
+  expect(labels()).toEqual(["121/79"]);
+  root.querySelector<HTMLButtonElement>('#dayBar button[aria-label="전날"]')!.click();
+  expect(box.hidden).toBe(true);
+});
+
+const openMorning = (today: string, data = payload, meals: MealIn[] = []) => {
+  document.documentElement.style.setProperty("--s1", "teal");
+  const root = mount();
+  renderDashboard(root, data, { meals, weightByDate: {}, notes: {}, today, bloodPressures: [] });
+  return {
+    root, line: () => root.querySelector("#trace line.reading"), tip: root.querySelector<HTMLElement>("#trace .tip")!,
+    legend: root.querySelector<HTMLElement>("#morningMarkLegend")!,
+  };
+};
+/** 센서별 아침 혈당을 바꾼 데이터 */
+const withMorning = (value: number, time: string) => ({
+  ...payload, views: payload.views.map((v: { morning: { date: string }[] }) =>
+    ({ ...v, morning: v.morning.map(m => m.date === "2026-11-01" ? { ...m, value, time } : m) })),
+});
+
+test("일별 혈당 추이의 아침 혈당: 05:30에 세로선을 긋고, 가리키면 아침 혈당과 일 평균의 차이를 보여준다", () => {
+  const { root, line, tip, legend } = openMorning("2026-11-01");
+  const plot = root.querySelector('#trace rect[fill="transparent"]')!;
+  expect(+line()!.getAttribute("x1")!).toBeCloseTo(+plot.getAttribute("x")! + +plot.getAttribute("width")! * 5.5 / 24, 3);
+  expect(legend.hidden).toBe(false);
+  expect(legend.textContent).toBe("아침 혈당 (05:30)");
+  line()!.dispatchEvent(new Event("pointerenter"));
+  expect(tip.style.display).toBe("block");
+  expect(tip.innerHTML).toBe("2026-11-01 05:30<br>아침 혈당 <b>114</b> mg/dL<br>일 평균 124 mg/dL보다 10 낮음");
+  line()!.dispatchEvent(new Event("pointerleave"));
+  expect(tip.style.display).toBe("none");
+});
+
+test("일별 혈당 추이의 아침 혈당: 다른 시각의 값이면 측정 시각을 적고, 평균과 같거나 높은 것도 적는다", () => {
+  const high = openMorning("2026-11-01", withMorning(130, "05:26"));
+  high.line()!.dispatchEvent(new Event("pointerenter"));
+  expect(high.tip.innerHTML).toContain("보다 6 높음<br>측정 시각 05:26");
+  const same = openMorning("2026-11-01", withMorning(124, "05:30"));
+  same.line()!.dispatchEvent(new Event("pointerenter"));
+  expect(same.tip.innerHTML).toContain("일 평균 124 mg/dL과 같음");
+});
+
+test("일별 혈당 추이의 아침 혈당: 아침 값이 없는 날에는 세로선과 범례를 숨긴다", () => {
+  const { line, legend } = openMorning("2026-11-03"); // 센서 교체 직후의 값만 있다.
+  expect([line(), legend.hidden]).toEqual([null, true]);
+});
+
+test("일별 혈당 추이의 아침 혈당: 식사선과 붙어 있으면 가리킨 곳에서 가까운 선의 내용을 보여준다", () => {
+  const { root, line, tip } = openMorning("2026-11-01", payload, [meal("두유", "2026-11-01T05:40", false)]);
+  const svg = root.querySelector("#trace svg")!;
+  const [, , W, H] = svg.getAttribute("viewBox")!.split(" ").map(Number);
+  svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: W, height: H }) as DOMRect;
+  const food = +root.querySelector('#trace line[stroke="transparent"]:not(.reading)')!.getAttribute("x1")!, morning = +line()!.getAttribute("x1")!;
+  line()!.dispatchEvent(new MouseEvent("pointermove", { clientX: food }));
+  expect(tip.textContent).toContain("식사: 두유");
+  line()!.dispatchEvent(new MouseEvent("pointermove", { clientX: morning }));
+  expect(tip.textContent).toContain("아침 혈당");
 });
