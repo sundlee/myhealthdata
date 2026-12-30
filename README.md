@@ -122,12 +122,20 @@ Node 22.18 이상이 필요하다.
 1. Chrome에서 `chrome://extensions`를 연다.
 2. "개발자 모드"를 켠다.
 3. "압축해제된 확장 프로그램을 로드합니다"를 누르고 `extensions/clarity-export` 폴더를 고른다.
+4. PowerShell에서 다음 명령으로 저장 폴더를 연결한다.
+
+```powershell
+New-Item -ItemType Junction -Path "$env:USERPROFILE\Downloads\Health Data Export" -Target "C:\iCloudDrive\Health Data Export"
+```
+
+확장 프로그램은 다운로드 폴더 밖에 저장할 수 없다. 그래서 다운로드 폴더 안의 `Health Data Export`를 iCloud 폴더로 연결한다.
+연결이 없으면 Chrome이 다운로드 폴더 안에 보통 폴더를 만들어 저장한다.
 
 사용할 때는 다음 순서로 한다.
 
 1. 확장 프로그램 아이콘을 누른다. Clarity가 새 탭으로 열린다.
 2. 로그인 화면이 나오면 직접 로그인한다. 확장 프로그램은 로그인 주소에 권한이 없다.
-3. 보고서가 열리면 2026-11-13부터 오늘까지의 CSV를 자동으로 내려받는다.
+3. 보고서가 열리면 2026-11-13부터 오늘까지의 CSV를 자동으로 내려받아 `C:\iCloudDrive\Health Data Export`에 저장한다.
 
 Clarity는 한 번에 90일까지만 받는다. 기간이 더 길면 파일 여러 개로 나눠 받는다.
 시작 날짜는 `page.js`의 `START`에서 바꾼다.

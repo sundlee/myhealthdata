@@ -2,6 +2,18 @@
 // 로그인 주소(signup.dexcom.eu)에는 권한이 없다. 로그인과 보안 확인은 사용자가 직접 한다.
 const ORIGIN = "https://clarity.dexcom.eu";
 
+/**
+ * 다운로드 폴더 안의 저장 폴더. 확장 프로그램은 다운로드 폴더 밖에 저장할 수 없다.
+ * 그래서 이 이름의 폴더를 C:\iCloudDrive\Health Data Export로 연결해 둔다(README 참고).
+ */
+const FOLDER = "Health Data Export";
+
+// Clarity에서 받은 CSV만 옮긴다. 다른 다운로드는 suggest를 부르지 않아 기본 위치에 저장된다.
+chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
+  const fromClarity = item.url.replace(/^blob:/, "").startsWith(`${ORIGIN}/`);
+  if (fromClarity && /\.csv$/i.test(item.filename)) suggest({ filename: `${FOLDER}/${item.filename}`, conflictAction: "uniquify" });
+});
+
 // 로그인하는 동안 서비스 워커가 꺼질 수 있어 진행 상태를 storage.session에 둔다. 브라우저를 닫으면 지워진다.
 chrome.action.onClicked.addListener(async () => {
   const tab = await chrome.tabs.create({ url: "about:blank" });

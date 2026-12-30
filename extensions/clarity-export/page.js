@@ -83,7 +83,7 @@
       say(`내보내는 중 (${i + 1}/${list.length}): ${label(from)} ~ ${label(to)}`);
       await exportRange(from, to);
     }
-    say(`완료: CSV ${list.length}개를 내보냈습니다. 다운로드 폴더를 확인하세요.`);
+    say(`완료: CSV ${list.length}개를 내보냈습니다. Health Data Export 폴더를 확인하세요.`);
   } catch (e) {
     console.error(e);
     say(`중단: ${e.message}. 확장 프로그램 아이콘을 다시 누르세요.`);

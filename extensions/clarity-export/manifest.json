@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Clarity CSV 내보내기",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Dexcom Clarity의 혈당 기록을 CSV로 내려받는다. 로그인은 직접 한다.",
   "minimum_chrome_version": "111",
-  "permissions": ["scripting", "storage"],
+  "permissions": ["scripting", "storage", "downloads"],
   "host_permissions": ["https://clarity.dexcom.eu/*"],
   "background": { "service_worker": "background.js" },
   "action": { "default_title": "Clarity CSV 내보내기" }

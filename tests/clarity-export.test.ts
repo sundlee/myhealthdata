@@ -81,6 +81,7 @@ function background() {
     action: { onClicked: listen("click") },
     tabs: { onUpdated: listen("updated"), create: vi.fn().mockResolvedValue({ id: 7 }), update: vi.fn() },
     scripting: { executeScript },
+    downloads: { onDeterminingFilename: listen("filename") },
     storage: { session: {
       get: async () => ({ ...store }), set: async (v: object) => { store = { ...store, ...v }; }, remove: async (k: string) => { delete store[k]; },
     } },
@@ -112,8 +113,24 @@ test("배경: 아이콘을 누르지 않았거나 다른 탭이면 아무것도 
   expect(b.ran()).toEqual([]);
 });
 
+test("배경: Clarity에서 받은 CSV만 Health Data Export 폴더로 보낸다", () => {
+  const b = background();
+  const saved = (item: object) => {
+    const suggest = vi.fn();
+    b.on.filename({ referrer: "", ...item }, suggest);
+    return suggest.mock.calls[0]?.[0];
+  };
+  const to = { filename: "Health Data Export/Clarity_a.csv", conflictAction: "uniquify" };
+  expect(saved({ url: "https://clarity.dexcom.eu/x", filename: "Clarity_a.csv" })).toEqual(to);
+  expect(saved({ url: "blob:https://clarity.dexcom.eu/123", filename: "Clarity_a.csv" })).toEqual(to);
+  // 관계없는 다운로드는 Chrome의 기본 위치를 그대로 쓴다.
+  expect(saved({ url: "https://clarity.dexcom.eu/x", filename: "report.pdf" })).toBeUndefined();
+  expect(saved({ url: "https://example.com/x", filename: "Clarity_a.csv" })).toBeUndefined();
+  expect(saved({ url: "https://clarity.dexcom.eu.example.com/x", filename: "Clarity_a.csv" })).toBeUndefined();
+});
+
 test("권한은 Clarity 주소로 제한한다", () => {
   const m = JSON.parse(source("manifest.json"));
   expect(m.host_permissions).toEqual(["https://clarity.dexcom.eu/*"]);
-  expect(m.permissions.sort()).toEqual(["scripting", "storage"]);
+  expect(m.permissions.sort()).toEqual(["downloads", "scripting", "storage"]);
 });
