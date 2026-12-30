@@ -87,8 +87,14 @@ th{color:var(--ink2);font-weight:500}
 .restore .card,.restore .lf-err{margin-top:12px}
 .restorelist{list-style:none;margin:12px 0 0;padding:0;max-height:240px;overflow-y:auto;font-size:13px}
 .restorelist li{padding:6px 0;border-top:1px solid var(--grid);overflow-wrap:anywhere}
-/* 하루 보기 */
-.daybar{display:grid;grid-template-columns:44px minmax(0,180px) 44px auto;justify-content:start;gap:8px;margin-bottom:12px}
+/* 하루 보기: 날짜 칸은 왼쪽, 그날의 요약은 오른쪽 끝. 자리가 모자라면 요약이 다음 줄로 간다 */
+.dayhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:12px}
+.daysum{margin-left:auto}
+.daysum:not(.sub){font-size:15px;font-variant-numeric:tabular-nums}
+.daysum span{white-space:nowrap}
+.daysum b{font-weight:600;color:var(--ink)}
+@media (max-width:720px){.daysum{margin-left:0}}
+.daybar{display:grid;grid-template-columns:44px minmax(0,180px) 44px auto;justify-content:start;gap:8px;min-width:0}
 .daybar .btn{padding:0;min-height:44px}
 .daybar .btn:last-child{padding:0 14px;white-space:nowrap}
 .daybar select{font:inherit;font-size:16px;min-width:0;min-height:44px;background:var(--surface);color:var(--ink);

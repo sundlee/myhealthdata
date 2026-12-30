@@ -83,7 +83,10 @@ const DASH_HTML = `
 <h2 id="traceTitle">일별 추이</h2>
 <div class="sub">고른 날짜의 혈당을 보여줍니다. 일별 요약의 날짜를 눌러도 됩니다.</div>
 <div class="card">
-  <div class="daybar" id="dayBar"></div>
+  <div class="dayhead">
+    <div class="daybar" id="dayBar"></div>
+    <div id="daySum"></div>
+  </div>
   <div class="legend">
     <span><i class="ln" style="background:var(--s1)"></i>통계에 포함</span>
     <span><i class="ln" style="background:var(--ink2)"></i>센서 교체 직후 (통계에서 제외)</span>
@@ -97,7 +100,6 @@ const DASH_HTML = `
   <div class="chart" id="trace"></div>
   <div class="chart" id="dayBp"></div>
   <div id="dayInfo">
-    <div class="sub" id="daySum"></div>
     <div class="sub" id="dayBpNote"></div>
     <ul class="daymeals" id="dayMeals"></ul>
   </div>
@@ -332,8 +334,10 @@ function renderDay() {
   now.onclick = () => pick(today);
 
   const row = dayView().daily.find(r => r.date === DAY);
-  $("daySum").textContent = row
-    ? `평균 ${row.mean} mg/dL · 목표 범위 ${row.tir}% · 최저 ${row.min} · 최고 ${row.max}`
+  $("daySum").className = row ? "daysum" : "daysum sub";
+  $("daySum").innerHTML = row
+    ? [`평균 <b>${row.mean}</b> mg/dL`, `목표 범위 <b>${row.tir}%</b>`, `최저 <b>${row.min}</b>`, `최고 <b>${row.max}</b>`]
+      .map(s => `<span>${s}</span>`).join(" · ")
     : dayTrace().length ? "센서 교체 직후의 측정값만 있어 통계가 없습니다." : "이 날의 혈당 데이터가 아직 없습니다.";
   const rises = new Map((X!.rises ?? []).map(r => [r.mealId, riseText(r)]));
   const meals = X!.meals.map(m => ({ m, at: new Date(m.eatenAt).toISOString() }))
